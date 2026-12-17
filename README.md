@@ -20,5 +20,6 @@ npm run config:check -- config/projects.example.json
 2. [Linux 導入・更新・復旧手順](docs/deployment.md) に沿って設定と資格情報を配置します。初回は投稿が認められた検証先を指定します。
 3. [MCP のサーバー側設定](docs/mcp-setup.md) で2人の個別資格情報を発行し、[友人向けセットアップ](docs/friend-setup.md) を共有します。
 4. [共有メモリの使い方](docs/shared-memory.md)、[共同開発の運用](docs/ai-workflow.md)、[受け入れ確認](docs/testing.md) を参照してください。
+5. [Midnight Atelier の導入確認とブランチ移行計画](docs/production-rollout.md) と [DesktopExtension 向け追記テンプレート](docs/desktop-extension-integration.md) を参照してください。
 
 設計と既知の制約は [アーキテクチャ](docs/architecture.md)、閲覧権限と資格情報は [セキュリティ](docs/security.md)、起動や同期の切り分けは [トラブルシューティング](docs/troubleshooting.md) を参照してください。
