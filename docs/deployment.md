@@ -61,16 +61,31 @@ systemctl --version
 
 ## 設定変更、停止、更新
 
-- プロジェクト追加は `projects.json` の `projects` に設定を足します。既存チャンネルの ID とメンバーを指定し、設定を検証してからファイルを配置し直し、`sudo systemctl restart melo.service` で反映します。
+- プロジェクト追加は `projects.json` の `projects` に、一意の ID、所有者、リポジトリ名、利用者、専用 GitHub チャンネル、必要なら専用 AI ログチャンネルを設定します。メンバーは `people` に登録した本人だけを選び、GitHub でもそのリポジトリの閲覧権限を付与します。既存プロジェクトの ID とリポジトリの組み合わせは維持してください。
+- 新しいプロジェクトを選択済みリポジトリに追加した読み取りトークンで、候補設定の `config:check` と preflight を実行します。設定を配置して melo だけを再起動し、メンバーと非メンバーの `list_projects` と `get_shared_context` を確認します。初回同期は記録の比較基準を作り、過去の GitHub イベントの投稿を抑制します。
 - 無効化は `enabled` を `false` に変更して反映します。そのプロジェクトの履歴は SQLite に保持されます。設定と既存プロジェクト ID のリポジトリ対応を維持してください。
 - 一時停止は `sudo systemctl stop melo.service`、再開は `sudo systemctl start melo.service` です。`journalctl -u melo.service` と Discord の `/status` で状態を確認します。
-- 更新時は先に SQLite をバックアップして、新版を別ディレクトリでビルド・テストします。サービスを停止し、`/opt/melo/current` のリンクを新しいリリースに切り替えて起動します。稼働、GitHub 同期、MCP 接続を確認します。ロールバックでは旧版を指すリンクに戻し、必要なら更新前のバックアップも復元します。ロールバック時に更新後のデータを失う可能性があるため、その時点の DB も退避します。
-- alpha.1 からの起動時に SQLite は自動でスキーマ2に移行します。作業・引き継ぎと通知キューを維持し、共有メモリのテーブルと全文検索索引を作成します。alpha.1 へ戻す場合は更新前のバックアップを使います。スキーマ2を開いた旧版は安全のため起動を停止します。
+- 新版は別ディレクトリでビルド・テストし、`/opt/melo/releases/RELEASE` に root 所有で配置します。`sudo bash deploy/melo-update.sh /usr/bin/node /opt/melo/releases/RELEASE` は新版で preflight を通し、現在の SQLite をバックアップしてからリンクを切り替えます。MCP ソケットと新プロセスの Discord コマンド登録を確認できない場合は旧版のリンクへ戻します。運用チェックではあらためて GitHub 同期と MCP の取得を確認します。
+- alpha.1 からの起動時に SQLite は自動でスキーマ2に移行します。alpha.2 と alpha.3 は同じスキーマを使うため、通常のリンク切り戻しに DB の入れ替えは必要ありません。alpha.1 へ戻す場合は現時点の DB を退避し、alpha.1 用のバックアップを使います。スキーマ2を開いた旧版は安全のため起動を停止します。
 - アンインストールでは `sudo systemctl disable --now melo.service` を実行します。その後 unit を取り外し、`sudo systemctl daemon-reload` を実行します。専用 SSH 鍵とアプリの資格情報を失効し、不要になったコードやアカウントは管理者が確認して整理します。SQLite やバックアップを削除する場合は別途承認を得ます。
 
 ## バックアップと復元
 
 SQLite のオンラインバックアップを使って書き込み中の整合性を維持します。バックアップ先はローカルの保護されたディレクトリを使い、所有者だけにアクセスを許可します。
+
+```sh
+sudo install -d -m 0700 -o melo -g melo-bridge /var/backups/melo
+sudo install -d -m 0755 /opt/melo/bin
+sudo install -m 0755 deploy/melo-backup.sh /opt/melo/bin/melo-backup
+sudo install -m 0644 deploy/systemd/melo-backup.service deploy/systemd/melo-backup.timer /etc/systemd/system/
+sudo systemd-analyze verify /etc/systemd/system/melo-backup.service /etc/systemd/system/melo-backup.timer
+sudo systemctl daemon-reload
+sudo systemctl start melo-backup.service
+sudo systemctl enable --now melo-backup.timer
+systemctl list-timers melo-backup.timer
+```
+
+タイマーは毎日 JST 03:30 頃に実行し、検証を通ったファイルだけを `melo-auto-*.sqlite` として公開します。自動バックアップの保持は14日で、手動バックアップは別名で保存します。専用 Node.js を使うサーバーではバックアップ unit の `ExecStart` にも同じ Node.js パスを設定してください。
 
 ```sh
 sudo install -d -m 0700 -o melo -g melo-bridge /var/backups/melo
@@ -84,6 +99,6 @@ sudo -u melo /usr/bin/node /opt/melo/current/dist/src/admin.js integrity /var/ba
 
 ## ログと負荷
 
-melo の JSON ログは journald に出力されます。`journalctl --disk-usage` とホストの journald 設定を確認します。保存量やローテーションの変更は他サービスへの影響を確認したうえで管理者が行います。
+melo の JSON ログは journald に出力されます。melo 専用の上限を設定する場合は、`melo-logging.conf` を `/etc/systemd/system/melo.service.d/logging.conf` に、`journald-melo.conf` を `/etc/systemd/journald@melo.conf.d/limits.conf` に設置します。`systemctl daemon-reload` の後で melo を再起動し、`journalctl --namespace=melo -u melo.service` で確認します。既存のホスト全体のログ設定はそのまま利用できます。
 
 アイドル時の負荷は起動・初回同期後の10分間を目安に測ります。`systemctl show melo.service -p MainPID -p MemoryCurrent -p CPUUsageNSec` の CPU 差分を経過ナノ秒で割って100を掛け、1 CPU コアを100%とする割合を求めます。`ps -o rss= -p PID` の RSS は KiB です。SSH ブリッジを接続した状態ではその Node.js プロセスの RSS も別途足します。合計 RSS の目標は150 MB、初版の目安は300 MB 以下、アイドル CPU の目標は1%未満です。測定時は機種、OS、Node.js の版、同期頻度、接続ユーザー数を記録します。

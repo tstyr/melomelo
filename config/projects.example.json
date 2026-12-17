@@ -22,6 +22,9 @@
       "enabled": true,
       "members": ["300000000000000001", "300000000000000002"],
       "githubChannelId": "200000000000000004",
+      "aiLogChannelId": "200000000000000006",
+      "notifyUpdates": true,
+      "notifySuccessfulRuns": true,
       "notifications": ["issue", "pr", "review", "ci", "release"]
     },
     {
@@ -30,7 +33,7 @@
       "owner": "tstyr",
       "repo": "melomelo",
       "enabled": true,
-      "members": ["300000000000000001", "300000000000000002"],
+      "members": ["300000000000000001"],
       "githubChannelId": "200000000000000005",
       "notifications": ["issue", "pr", "review", "ci", "release"]
     }
