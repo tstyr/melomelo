@@ -110,7 +110,7 @@ export class GitHub {
 
   constructor(auth: string, fetcher: typeof fetch = fetch, shutdown?: AbortSignal, private readonly time = Date.now) {
     this.api = new Octokit({
-      auth, userAgent: 'melomelo/0.1.0-alpha.1',
+      auth, userAgent: 'melomelo/0.1.0-alpha.2',
       log: { debug() {}, info() {}, warn() {}, error() {} },
       request: {
         headers: { 'x-github-api-version': '2022-11-28' },

@@ -261,7 +261,7 @@ test('MCP SDK の実プロトコルで2資格情報の作業報告と引き継�
   try {
     const a = await connect(alphaToken, 'actor-one');
     const b = await connect(betaToken, 'actor-two');
-    assert.equal((await a.listTools()).tools.length, 17);
+    assert.equal((await a.listTools()).tools.length, 24);
     const started = await a.callTool({ name: 'start_work',
       arguments: { project_id: 'alpha', agent: 'Codex', title: 'MCP 作業', request_id: 'protocol-alice-1' } });
     assert.equal(started.isError, undefined);
@@ -270,6 +270,21 @@ test('MCP SDK の実プロトコルで2資格情報の作業報告と引き継�
     const handoffId = (saved.structuredContent as { data: { id: number } }).data.id;
     const received = await b.callTool({ name: 'get_handoff', arguments: { handoff_id: handoffId } });
     assert.equal((received.structuredContent as { data: { author_id: string } }).data.author_id, alice);
+    const memory = await a.callTool({ name: 'save_memory', arguments: {
+      project_id: 'alpha', category: 'checkpoint', entry: {
+        title: 'MCP チェックポイント', summary: '後続の作業を共有', body: '日本語検索が可能', handoff_id: handoffId,
+      },
+    } });
+    assert.equal(memory.isError, undefined);
+    const memoryId = (memory.structuredContent as { data: { memory_id: number } }).data.memory_id;
+    const shared = await b.callTool({ name: 'search_memory', arguments: { project_id: 'alpha', query: '日本語検索' } });
+    assert.equal((shared.structuredContent as { data: { items: Array<{ memory_id: number }> } }).data.items[0]?.memory_id, memoryId);
+    const context = await b.callTool({ name: 'get_shared_context', arguments: { project_id: 'alpha' } });
+    assert.equal((context.structuredContent as { data: { memory: Array<{ memory_id: number }> } }).data.memory[0]?.memory_id, memoryId);
+    await a.close();
+    const reconnect = await connect(alphaToken, 'actor-one-reconnected');
+    const readAgain = await reconnect.callTool({ name: 'get_memory', arguments: { project_id: 'alpha', memory_id: memoryId } });
+    assert.equal((readAgain.structuredContent as { data: { memory_id: number } }).data.memory_id, memoryId);
     const denied = await b.callTool({ name: 'finish_work', arguments: { work_id: id, summary: '他人のタスク' } });
     assert.equal(denied.isError, true);
     const forged = await b.callTool({ name: 'start_work', arguments: {

@@ -33,6 +33,7 @@ export type Person = z.infer<typeof person>;
 
 const configSchema = z.strictObject({
   guildId: snowflake,
+  discordBotId: snowflake.optional(),
   commandChannelIds: z.array(snowflake).min(1).max(10),
   dashboardChannelId: snowflake,
   aiLogChannelId: snowflake,
@@ -99,4 +100,13 @@ export function environment() {
     dbPath: process.env.MELO_DB ?? 'data/melo.sqlite',
     socketPath: process.env.MELO_SOCKET ?? (process.platform === 'win32' ? '\\\\.\\pipe\\melo' : 'data/melo.sock'),
   };
+}
+
+export function readCredential(name: 'discord' | 'github') {
+  const envName = 'MELO_' + name.toUpperCase() + '_TOKEN';
+  const path = process.env[envName + '_FILE'] ?? (process.env.CREDENTIALS_DIRECTORY
+    ? join(process.env.CREDENTIALS_DIRECTORY, name + '.token') : undefined);
+  const token = (path ? readFileSync(path, 'utf8') : process.env[envName])?.trim();
+  if (!token || token.length < 20 || token.length > 512 || /\s/.test(token)) throw new Error('credential');
+  return token;
 }

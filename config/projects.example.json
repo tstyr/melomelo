@@ -1,5 +1,6 @@
 {
   "guildId": "100000000000000001",
+  "discordBotId": "100000000000000002",
   "commandChannelIds": ["200000000000000001"],
   "dashboardChannelId": "200000000000000002",
   "aiLogChannelId": "200000000000000003",

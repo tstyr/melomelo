@@ -15,7 +15,7 @@ systemctl --version
 
 ## インストール
 
-1. リリース候補のソースを取得し、一般ユーザーで `npm ci`、`npm test`、`npm prune --omit=dev` を実行します。Node.js 24 用の依存関係がロックファイルから導入されます。ビルド済みの `dist/src` と `node_modules` を含む配置先を `/opt/melo/releases/v0.1.0-alpha.1` にし、ファイルを root 所有・他ユーザー書き込み不可にします。`/opt/melo/current` はそのリリースを指すシンボリックリンクとします。
+1. リリース候補のソースを取得し、一般ユーザーで `npm ci`、`npm test`、`npm prune --omit=dev` を実行します。Node.js 24 用の依存関係がロックファイルから導入されます。ビルド済みの `dist/src` と `node_modules` を含む配置先を `/opt/melo/releases/v0.1.0-alpha.2` にし、ファイルを root 所有・他ユーザー書き込み不可にします。`/opt/melo/current` はそのリリースを指すシンボリックリンクとします。
 2. 既存の同名ユーザー・グループがないことを確認し、専用ユーザーを作成します。設定ディレクトリは root 専用です。データ用 `/var/lib/melo` とソケット用 `/run/melo` は unit が用意します。
 
    ```sh
@@ -35,7 +35,18 @@ systemctl --version
    sudo bash -c 'umask 077; read -rs -p "GitHub token: " melo_token; printf "\n"; test -n "$melo_token" && printf "%s\n" "$melo_token" > /etc/melo/github.token'
    ```
 
-4. unit を設置して検証します。起動時に melo は設定された Guild にコマンドを登録し、ダッシュボードを送信または更新します。初回は許可された対象を指定してください。
+4. `discordBotId` に melo 専用 Bot のユーザー ID を設定し、読み取り専用の事前検査を実行します。Bot ID と Guild、Discord の閲覧制限、GitHub の API とメンバーのコラボレーター権限を確認できます。事前検査は設定や GitHub データを変更せず、Discord に投稿しません。
+
+   ```sh
+   sudo systemd-run --wait --pipe --collect --unit=melo-preflight \
+     -p User=melo -p Group=melo-bridge \
+     -p LoadCredential=projects.json:/etc/melo/projects.json \
+     -p LoadCredential=discord.token:/etc/melo/discord.token \
+     -p LoadCredential=github.token:/etc/melo/github.token \
+     /usr/bin/node /opt/melo/current/dist/src/preflight.js
+   ```
+
+5. unit を設置して検証します。起動時に melo は設定された Guild にコマンドを登録し、ダッシュボードを送信または更新します。初回は許可された対象を指定してください。
 
    ```sh
    sudo install -m 0644 deploy/systemd/melo.service /etc/systemd/system/melo.service
@@ -54,6 +65,7 @@ systemctl --version
 - 無効化は `enabled` を `false` に変更して反映します。そのプロジェクトの履歴は SQLite に保持されます。設定と既存プロジェクト ID のリポジトリ対応を維持してください。
 - 一時停止は `sudo systemctl stop melo.service`、再開は `sudo systemctl start melo.service` です。`journalctl -u melo.service` と Discord の `/status` で状態を確認します。
 - 更新時は先に SQLite をバックアップして、新版を別ディレクトリでビルド・テストします。サービスを停止し、`/opt/melo/current` のリンクを新しいリリースに切り替えて起動します。稼働、GitHub 同期、MCP 接続を確認します。ロールバックでは旧版を指すリンクに戻し、必要なら更新前のバックアップも復元します。ロールバック時に更新後のデータを失う可能性があるため、その時点の DB も退避します。
+- alpha.1 からの起動時に SQLite は自動でスキーマ2に移行します。作業・引き継ぎと通知キューを維持し、共有メモリのテーブルと全文検索索引を作成します。alpha.1 へ戻す場合は更新前のバックアップを使います。スキーマ2を開いた旧版は安全のため起動を停止します。
 - アンインストールでは `sudo systemctl disable --now melo.service` を実行します。その後 unit を取り外し、`sudo systemctl daemon-reload` を実行します。専用 SSH 鍵とアプリの資格情報を失効し、不要になったコードやアカウントは管理者が確認して整理します。SQLite やバックアップを削除する場合は別途承認を得ます。
 
 ## バックアップと復元

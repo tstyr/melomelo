@@ -15,7 +15,7 @@ export interface DeliveryPort {
   edit(channelId: string, messageId: string, embed: APIEmbed): Promise<boolean>;
   exists(channelId: string, messageId: string): Promise<boolean>;
 }
-class DeliveryError extends Error {}
+export class DeliveryError extends Error {}
 
 function safeFailure(error: unknown) {
   if (error instanceof DeliveryError) return error.message;

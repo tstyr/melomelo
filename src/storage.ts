@@ -6,8 +6,7 @@ import type { Config, NotificationKind } from './config.js';
 import { hash } from './model.js';
 import type { Notice } from './model.js';
 
-const migrations = [
-  `
+export const schemaV1 = `
   CREATE TABLE people (id TEXT PRIMARY KEY, github_login TEXT NOT NULL, admin INTEGER NOT NULL);
   CREATE TABLE projects (
     id TEXT PRIMARY KEY, repo_key TEXT NOT NULL UNIQUE, enabled INTEGER NOT NULL, config TEXT NOT NULL
@@ -63,6 +62,44 @@ const migrations = [
     PRIMARY KEY (project_id, event_key)
   ) WITHOUT ROWID;
   CREATE TABLE settings (name TEXT PRIMARY KEY, data TEXT NOT NULL);
+  `;
+const migrations = [
+  schemaV1,
+  `
+  CREATE TABLE memory_entries (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id TEXT NOT NULL REFERENCES projects(id),
+    category TEXT NOT NULL CHECK (category IN (
+      'specification','design_policy','design_decision','session_summary',
+      'known_issue','checkpoint','open_item','github_context'
+    )),
+    status TEXT NOT NULL CHECK (status IN ('current','archived')),
+    latest_revision INTEGER NOT NULL CHECK (latest_revision >= 1),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (id,latest_revision) REFERENCES memory_revisions(memory_id,revision)
+      DEFERRABLE INITIALLY DEFERRED
+  );
+  CREATE INDEX memory_project_updated ON memory_entries(project_id,status,updated_at DESC,id DESC);
+  CREATE INDEX memory_project_category ON memory_entries(project_id,status,category,updated_at DESC,id DESC);
+  CREATE TABLE memory_revisions (
+    memory_id INTEGER NOT NULL REFERENCES memory_entries(id),
+    revision INTEGER NOT NULL CHECK (revision >= 1),
+    actor_id TEXT NOT NULL REFERENCES people(id),
+    recorded_at TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('current','archived')),
+    title TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    body TEXT NOT NULL,
+    rationale TEXT,
+    archive_reason TEXT,
+    tags TEXT NOT NULL,
+    work_id INTEGER REFERENCES work(id),
+    handoff_id INTEGER REFERENCES handoffs(id),
+    github_refs TEXT NOT NULL,
+    PRIMARY KEY (memory_id,revision)
+  ) WITHOUT ROWID;
+  CREATE VIRTUAL TABLE memory_fts USING fts5(text, tokenize='trigram');
   `,
 ];
 

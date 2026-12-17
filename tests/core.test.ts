@@ -117,7 +117,7 @@ test('WAL 稼働中にオンラインバックアップを作成し、別ファ�
     assert.throws(() => run('backup'));
     restore = new Store(backup);
     assert.equal(restore.db.prepare('SELECT title FROM work WHERE id=?').get(first.work.id)?.title, work.title);
-    assert.equal(restore.db.prepare('PRAGMA user_version').get()?.user_version, 1);
+    assert.equal(restore.db.prepare('PRAGMA user_version').get()?.user_version, 2);
     assert.equal(restore.pending(), 1);
   } finally {
     f.store.db.close();
