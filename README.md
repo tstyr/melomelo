@@ -1,4 +1,4 @@
-# melo v0.1.0-alpha.2
+# melo v0.1.0-alpha.3
 
 melo は Discord と GitHub をつなぎ、2人の開発者が作業状況・引き継ぎ・共有メモリを利用するための Bot です。Midnight Atelier の既存チャンネルを ID で指定します。Discord の操作と Codex・Claude Code の MCP は、同じ Linux 上の SQLite を参照します。必要な外部接続は Discord、GitHub、既存の SSH 経路です。
 
@@ -20,6 +20,6 @@ npm run config:check -- config/projects.example.json
 2. [Linux 導入・更新・復旧手順](docs/deployment.md) に沿って設定と資格情報を配置します。初回は投稿が認められた検証先を指定します。
 3. [MCP のサーバー側設定](docs/mcp-setup.md) で2人の個別資格情報を発行し、[友人向けセットアップ](docs/friend-setup.md) を共有します。
 4. [共有メモリの使い方](docs/shared-memory.md)、[共同開発の運用](docs/ai-workflow.md)、[受け入れ確認](docs/testing.md) を参照してください。
-5. [Midnight Atelier の導入確認とブランチ移行計画](docs/production-rollout.md) と [DesktopExtension 向け追記テンプレート](docs/desktop-extension-integration.md) を参照してください。
+5. [Tailscale 接続と権限の確認](docs/tailscale.md)、[DesktopExtension の導入](docs/desktop-extension-integration.md)、[本番の受け入れとブランチ移行計画](docs/production-rollout.md) を参照してください。
 
 設計と既知の制約は [アーキテクチャ](docs/architecture.md)、閲覧権限と資格情報は [セキュリティ](docs/security.md)、起動や同期の切り分けは [トラブルシューティング](docs/troubleshooting.md) を参照してください。
