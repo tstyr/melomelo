@@ -31,13 +31,27 @@ if [[ "$previous" == "$candidate" ]]; then
 fi
 systemctl start melo-backup.service
 staging=$(mktemp -d /opt/melo/.switch.XXXXXXXX)
-trap 'rm -f -- "$staging/current"; rmdir -- "$staging"' EXIT
+replacing=false
 
 activate() {
   ln -s -- "$1" "$staging/current" &&
     mv -fT -- "$staging/current" /opt/melo/current &&
     systemctl restart melo.service
 }
+
+cleanup() {
+  rm -f -- "$staging/current"
+  if "$replacing" && [[ $(readlink -f /opt/melo/current) != "$previous" ]]; then
+    printf '%s\n' 'Release startup did not complete. Restoring the previous release link.' >&2
+    if ! activate "$previous"; then
+      printf '%s\n' 'Previous release did not restart. Inspect melo.service and the backup.' >&2
+    fi
+  fi
+  rmdir -- "$staging"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM HUP
 
 ready() {
   local process
@@ -48,18 +62,15 @@ ready() {
     grep -F '"event":"discord_commands_ready"' > /dev/null
 }
 
+replacing=true
 if activate "$candidate"; then
   for attempt in {1..45}; do
     if ready; then
+      replacing=false
       printf 'melo activated: %s\n' "$candidate"
       exit 0
     fi
     sleep 1
   done
-fi
-printf '%s\n' 'Release startup did not complete. Restoring the previous release link.' >&2
-rm -f -- "$staging/current"
-if ! activate "$previous"; then
-  printf '%s\n' 'Previous release did not restart. Inspect melo.service and the backup.' >&2
 fi
 exit 1
