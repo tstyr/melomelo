@@ -294,7 +294,8 @@ export class DiscordUI {
           return md(p.name) + ' · ' + this.format(state.synced_at) + (state.error ? ' · ' + state.error : '');
         });
         return ['melo v' + version + ' · Discord ' + (this.connected() ? '接続中' : '再接続待ち'),
-          '稼働 ' + Math.floor((Date.now() - this.started) / 60_000) + ' 分 · 保留通知 ' + noticeCount + ' 件', ...synced].join('\n');
+          '稼働 ' + Math.floor((Date.now() - this.started) / 60_000) + ' 分 · 保留通知 ' + noticeCount + ' 件',
+          ...(this.reader.melo.config.discordDeliveryEnabled ? [] : ['ダッシュボードと自動通知は停止中です。']), ...synced].join('\n');
       }
       case 'project':
         if (sub === 'list') {

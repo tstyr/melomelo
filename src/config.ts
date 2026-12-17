@@ -44,6 +44,7 @@ const configSchema = z.strictObject({
   }).optional(),
   discordBotId: snowflake.optional(),
   discordAllowAdministrator: z.boolean().default(false),
+  discordDeliveryEnabled: z.boolean().default(true),
   commandChannelIds: z.array(snowflake).min(1).max(10),
   dashboardChannelId: snowflake,
   aiLogChannelId: snowflake,

@@ -51,6 +51,12 @@ alpha.3 に戻す場合は melo を停止し、alpha.4 の DB・WAL・SHM を退
 bash deploy/melo-rehearse-upgrade.sh NODE PREVIOUS_RELEASE CANDIDATE_RELEASE VERIFIED_BACKUP
 ```
 
+スキーマ2から3へ切り替える場合は、root 所有・モード600で準備した候補設定を渡せます。候補設定で preflight を通した後に melo だけを停止し、設定と停止時点の DB バックアップを保全します。新プロセスとコマンドの準備完了を確認できなければ旧版とバックアップへ戻ります。
+
+```sh
+sudo bash deploy/melo-activate-schema-3.sh NODE CANDIDATE_RELEASE CANDIDATE_CONFIG
+```
+
 ## OSS ライセンス候補
 
 MIT は再配布条件が短く、Apache-2.0 は明示的な特許許諾と表示条件があります。著作権者、依存関係、ブランド素材の扱いを確認してから、管理者がライセンスと公開可否を決めます。.NET ランタイムのライセンスと第三者通知を ZIP に同梱します。[MIT](https://choosealicense.com/licenses/mit/) · [Apache-2.0](https://choosealicense.com/licenses/apache-2.0/)

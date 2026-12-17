@@ -212,6 +212,7 @@ export class MeloService {
   }
 
   private workNotice(project: Project, work: Work, action: string, time: string, key: string, text: string, group?: string) {
+    if (!this.config.discordDeliveryEnabled) return;
     const person = this.actor(work.actor_id);
     const notice: Notice = {
       title: project.name + ' · ' + action + ' · 作業 #' + work.id,
@@ -235,11 +236,13 @@ export class MeloService {
       const change = this.store.db.prepare('INSERT INTO handoffs(work_id,author_id,data,created_at) VALUES (?,?,?,?)')
         .run(work.id, actorId, JSON.stringify(data), time);
       const id = Number(change.lastInsertRowid);
-      this.store.enqueue(project.id, 'ai', 'handoff-' + id, {
-        title: project.name + ' · 引き継ぎ #' + id,
-        text: data.summary.slice(0, 280) + '\n/handoff show · 作業 #' + work.id,
-        url: data.pr_url,
-      }, time);
+      if (this.config.discordDeliveryEnabled) {
+        this.store.enqueue(project.id, 'ai', 'handoff-' + id, {
+          title: project.name + ' · 引き継ぎ #' + id,
+          text: data.summary.slice(0, 280) + '\n/handoff show · 作業 #' + work.id,
+          url: data.pr_url,
+        }, time);
+      }
       return { result: this.getHandoff(actorId, id), objectId: id };
     });
   }

@@ -161,6 +161,7 @@ export class Delivery {
 
   async outbox(shouldStop = () => false) {
     const { store, config, now } = this.reader.melo;
+    if (!config.discordDeliveryEnabled) return;
     for (const row of store.due(now(), 8)) {
       if (shouldStop()) break;
       const project = config.projects.find(item => row.project_id === item.id && item.enabled);
@@ -195,6 +196,7 @@ export class Delivery {
 
   async dashboard() {
     const { config, store, now } = this.reader.melo;
+    if (!config.discordDeliveryEnabled) return;
     const time = Date.parse(now());
     if (time < this.dashboardNext) return;
     const channel = config.dashboardChannelId;
