@@ -7,6 +7,7 @@ import type {
 import { z } from 'zod';
 import { repositoryUrl } from './config.js';
 import type { GitHubReader, Run } from './github.js';
+import { Invitations } from './invitations.js';
 import { SharedMemory, memoryCategoryKey, memoryLabels } from './memory.js';
 import { Workflows, version } from './mcp.js';
 import { UserError, stateLabel } from './model.js';
@@ -76,6 +77,7 @@ type Form = {
 type ModalData = { actor: string; expires: number; form: Form };
 
 export class DiscordUI {
+  private readonly invitations: Invitations;
   private readonly work: Workflows;
   private readonly memory: SharedMemory;
   private readonly formatter: Intl.DateTimeFormat;
@@ -85,6 +87,7 @@ export class DiscordUI {
     readonly onFailure: () => void) {
     this.work = new Workflows(reader);
     this.memory = new SharedMemory(reader);
+    this.invitations = new Invitations(reader.melo);
     this.formatter = new Intl.DateTimeFormat('ja-JP', {
       timeZone: reader.melo.config.timeZone, dateStyle: 'short', timeStyle: 'medium',
     });
@@ -98,6 +101,16 @@ export class DiscordUI {
     if (interaction.isAutocomplete()) { await this.autocomplete(interaction); return; }
     if (!interaction.isChatInputCommand() && !interaction.isModalSubmit()) return;
     try {
+      if (interaction.isChatInputCommand() && ['invite', 'members', 'revoke'].includes(interaction.commandName)) {
+        const config = this.reader.melo.config;
+        if (interaction.guildId !== config.guildId || !config.commandChannelIds.includes(interaction.channelId ?? '')) {
+          throw new UserError('melo 用の操作チャンネルで実行してください');
+        }
+        await interaction.deferReply({ flags: ephemeral });
+        const reply = await this.invitationCommand(interaction);
+        if (reply !== null) await respond(interaction, reply);
+        return;
+      }
       const user = this.reader.melo.discordActor(interaction.guildId, interaction.channelId ?? '', interaction.user.id);
       if (interaction.isChatInputCommand() && interaction.commandName === 'handoff' && interaction.options.getSubcommand() === 'save') {
         await this.openHandoff(interaction, user.discordId);
@@ -119,6 +132,58 @@ export class DiscordUI {
       if (interaction.deferred || interaction.replied) await interaction.editReply({ content });
       else await interaction.reply({ content, flags: ephemeral });
     }
+  }
+
+  private async invitationCommand(target: ChatInputCommandInteraction) {
+    const actor = target.user.id;
+    const options = target.options;
+    if (target.commandName === 'members') {
+      return this.invitations.members(actor, options.getString('project', true))
+        .map(row => '`' + row.id + '` · ' + md(row.github) + ' · ' + row.permission + ' · ' + row.state).join('\n');
+    }
+    if (target.commandName === 'revoke') {
+      this.invitations.revoke(actor, options.getString('id', true));
+      return '招待または参加権限を失効しました。専用 SSH 鍵の整理は管理者が行ってください。';
+    }
+    const action = options.getSubcommand();
+    if (action === 'create') {
+      const member = options.getUser('member', true);
+      if (member.bot) throw new UserError('参加する本人の Discord アカウントを指定してください');
+      const invite = this.invitations.create(actor, {
+        discord: member.id, github: options.getString('github', true), project: options.getString('project', true),
+        permission: options.getString('permission', true), minutes: options.getInteger('minutes') ?? 120,
+      });
+      const text = '招待 ID `' + invite.id + '`\n招待コード `' + invite.code + '`\n期限 ' + this.format(invite.expires) +
+        '\n専用 SSH ユーザー `' + invite.account + '`\n招待した本人にだけ、管理者が確認した接続案内と一緒にコードを渡してください。';
+      const connect = this.reader.melo.config.connect;
+      if (connect) {
+        await target.editReply({ content: text + '\n添付の接続案内 JSON を melo Connect で開いてください。', flags: MessageFlags.SuppressEmbeds, files: [{
+          attachment: Buffer.from(JSON.stringify({ ...connect, user: invite.account, project: invite.project, invitationExpiresAt: invite.expires }, null, 2)),
+          name: 'melo-profile.json',
+        }] });
+        return null;
+      }
+      return text;
+    }
+    if (action === 'request') {
+      const request = this.invitations.request(actor, options.getString('submission', true));
+      return '本人確認済みの申請 ID `' + request.id + '`\n有効期限 ' + this.format(request.expires) +
+        '\n管理者にこの ID を渡し、承認とサーバー設定を依頼してください。';
+    }
+    const id = options.getString('id', true);
+    if (action === 'approve') {
+      const request = this.invitations.requested(actor, id);
+      const project = this.reader.melo.config.projects.find(project => project.id === request.project_id && project.enabled);
+      if (!project || !await this.reader.github.collaborator(project, request.github_login).catch(() => false)) {
+        throw new UserError('対象者の GitHub リポジトリ閲覧権限を確認できません');
+      }
+      this.invitations.approve(actor, id);
+      return '承認しました。Linux 管理者が `melo-onboard.sh` に申請 ID `' + request.id + '` を渡すと登録できます。';
+    }
+    const status = this.invitations.status(actor, id);
+    const labels = { issued: '申請待ち', requested: '管理者の承認待ち', approved: 'サーバー設定待ち',
+      active: '参加可能', expired: '期限切れ', revoked: '失効済み' };
+    return labels[status.state] + (status.state === 'active' ? '' : ' · 招待期限 ' + this.format(status.expires));
   }
 
   private async autocomplete(interaction: AutocompleteInteraction) {

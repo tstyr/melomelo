@@ -24,6 +24,7 @@ const project = z.strictObject({
   repo: repositoryName,
   enabled: z.boolean().default(true),
   members: z.array(snowflake).min(1).max(20),
+  invitationMembers: z.array(snowflake).max(20).default([]),
   githubChannelId: snowflake,
   aiLogChannelId: snowflake.optional(),
   notifyUpdates: z.boolean().default(false),
@@ -35,6 +36,12 @@ export type Person = z.infer<typeof person>;
 
 const configSchema = z.strictObject({
   guildId: snowflake,
+  connect: z.strictObject({
+    name: z.string().trim().min(1).max(64),
+    server: z.string().min(1).max(253).regex(/^[a-z0-9][a-z0-9.:-]*$/i),
+    port: z.number().int().min(1).max(65535).default(22),
+    fingerprint: z.string().regex(/^SHA256:[a-zA-Z0-9+/]{43}$/),
+  }).optional(),
   discordBotId: snowflake.optional(),
   discordAllowAdministrator: z.boolean().default(false),
   commandChannelIds: z.array(snowflake).min(1).max(10),
@@ -66,6 +73,8 @@ const configSchema = z.strictObject({
   check(unique(distinct), ['projects'], 'ダッシュボード、操作、通知のチャンネル ID が重複しています');
   for (const [i, p] of config.projects.entries()) {
     check(unique(p.members) && p.members.every(id => ids.includes(id)), ['projects', i, 'members'], '利用者 ID の登録を確認してください');
+    check(unique(p.invitationMembers) && p.invitationMembers.every(id => p.members.includes(id)),
+      ['projects', i, 'invitationMembers'], '招待利用者は members に含めてください');
     check(unique(p.notifications), ['projects', i, 'notifications'], '通知種別が重複しています');
     check(!p.aiLogChannelId || p.aiLogChannelId === config.aiLogChannelId || !distinct.includes(p.aiLogChannelId),
       ['projects', i, 'aiLogChannelId'], '作業ログは専用のチャンネルを指定してください');

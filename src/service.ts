@@ -69,7 +69,12 @@ export class MeloService {
 
   projects(actorId: string): Project[] {
     this.actor(actorId);
-    return this.config.projects.filter(project => project.enabled && project.members.includes(actorId));
+    return this.config.projects.filter(project => this.isMember(project, actorId));
+  }
+
+  isMember(project: Project, actor: string) {
+    return project.enabled && project.members.includes(actor) &&
+      (!project.invitationMembers.includes(actor) || !!this.store.invitationPermission(project.id, actor));
   }
 
   project(actorId: string, id: string): Project {
@@ -119,6 +124,9 @@ export class MeloService {
     apply: (time: string) => { result: T; objectId: number }) {
     this.project(actorId, project.id);
     return this.store.transaction(() => {
+      if (project.invitationMembers.includes(actorId) && this.store.invitationPermission(project.id, actorId) !== 'contributor') {
+        throw new UserError('このプロジェクトの招待権限は読み取り専用です');
+      }
       const key = input.request_id;
       const fingerprint = key && hash(canonical({ action, input }));
       if (key && fingerprint) {
