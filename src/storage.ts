@@ -262,6 +262,7 @@ export class Store {
         this.db.prepare('DELETE FROM ' + table + ' WHERE created_at<?').run(before);
       }
       this.db.prepare("DELETE FROM snapshots WHERE state NOT IN ('open','in_progress','queued') AND updated_at<?").run(before);
+      this.db.prepare("DELETE FROM settings WHERE name GLOB 'invite-attempt:*' AND json_extract(data,'$.until')<=?").run(now);
     });
   }
 }

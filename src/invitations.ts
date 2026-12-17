@@ -7,6 +7,8 @@ import type { MeloService } from './service.js';
 export const invitationPermission = z.enum(['reader', 'contributor']);
 type Permission = z.infer<typeof invitationPermission>;
 const requestId = z.uuid();
+const invitationWindowMs = 10 * 60_000;
+const maxInvitationAttempts = 5;
 const sshAccount = (discord: string) => 'melo-i' + hash(discord).slice(0, 16);
 const createInput = z.strictObject({
   discord: snowflake, github: githubLogin, project: projectId, permission: invitationPermission,
@@ -79,10 +81,27 @@ export class Invitations {
   }
 
   request(actor: string, submission: string) {
+    const applicant = snowflake.parse(actor);
+    const attemptKey = 'invite-attempt:' + hash(applicant);
+    const store = this.melo.store;
+    const now = this.melo.now();
+    // Commit attempts independently so rejected and malformed submissions count.
+    store.transaction(() => {
+      const existing = store.getSetting<{ until: string; count: number }>(attemptKey);
+      if (existing && existing.until > now) {
+        if (existing.count >= maxInvitationAttempts) {
+          throw new UserError('参加申請の試行回数に達しました。時間をおいて再試行してください');
+        }
+        store.setSetting(attemptKey, { until: existing.until, count: existing.count + 1 });
+      } else {
+        store.setSetting(attemptKey, { until: new Date(Date.parse(now) + invitationWindowMs).toISOString(), count: 1 });
+      }
+    });
+
     const {code, key} = parseSubmission(submission);
-    const row = this.melo.store.transaction(() => {
+    const row = store.transaction(() => {
       const found = this.db.prepare('SELECT * FROM invitations WHERE code_hash=? AND discord_id=?')
-        .get(hash(code), snowflake.parse(actor));
+        .get(hash(code), applicant);
       if (!found) throw new UserError('招待コードまたは Discord アカウントを確認してください');
       const invitation = this.valid(found as Invitation, 'issued');
       this.db.prepare("UPDATE invitations SET state='requested', public_key=? WHERE id=?").run(key, invitation.id);

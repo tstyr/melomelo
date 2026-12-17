@@ -98,14 +98,14 @@ public sealed class SshSetup(WorkspaceStore store)
         return "\"" + path.Replace('\\', '/') + "\"";
     }
 
-    private string RenderProfile(Workspace workspace) => string.Join('\n', new[] {
+    private static string RenderProfile(Workspace workspace, string knownHosts) => string.Join('\n', new[] {
         "Host " + workspace.Alias,
         "  HostName " + workspace.Profile.Server,
         "  User " + workspace.Profile.User,
         "  Port " + workspace.Profile.Port,
         "  IdentityFile " + Quoted(workspace.Identity!),
         "  HostKeyAlias " + workspace.Alias,
-        "  UserKnownHostsFile " + Quoted(store.KnownHosts(workspace)),
+        "  UserKnownHostsFile " + Quoted(knownHosts),
         "  GlobalKnownHostsFile " + (OperatingSystem.IsWindows() ? "NUL" : "/dev/null"),
         "  StrictHostKeyChecking yes",
         "  UpdateHostKeys no",
@@ -119,9 +119,9 @@ public sealed class SshSetup(WorkspaceStore store)
         "  ConnectTimeout 8", ""
     });
 
-    public Route RouteFor(Workspace workspace)
+    public Route RouteFor(Workspace workspace, bool requireProfile = true)
     {
-        if (!File.Exists(store.ProfileFile(workspace)) || !File.Exists(store.KnownHosts(workspace)))
+        if (requireProfile && !File.Exists(store.ProfileFile(workspace)))
             throw new SetupException("profile_unverified");
         return new Route(Require("ssh"), ["-T", "-F", store.ProfileFile(workspace), workspace.Alias]);
     }
@@ -131,15 +131,22 @@ public sealed class SshSetup(WorkspaceStore store)
         workspace.Profile.Validate();
         PublicKey(workspace);
         await VerifyPort(workspace);
-        var profile = RenderProfile(workspace);
         var scan = await Processes.Run(Require("ssh-keyscan"),
             ["-T", "5", "-p", workspace.Profile.Port.ToString(), "-t", "ed25519,ecdsa,rsa", workspace.Profile.Server], 10);
         if (string.IsNullOrWhiteSpace(scan.Output)) throw new SetupException("ssh_not_ready");
         var pin = PinHostKey(scan.Output, workspace.Profile.Fingerprint, workspace.Alias);
         await WorkspaceStore.ProtectDirectory(store.Folder(workspace));
-        // A registered MCP command keeps pointing at the same alias and files.
-        WorkspaceStore.AtomicWrite(store.KnownHosts(workspace), pin);
-        WorkspaceStore.AtomicWrite(store.ProfileFile(workspace), profile);
+        // A changed pin gets its own file, so an interrupted change leaves the
+        // previous ssh.conf pointing at the previous verified host key.
+        var hostFile = store.KnownHosts(workspace);
+        if (File.Exists(hostFile) && File.ReadAllText(hostFile) != pin)
+            hostFile += "." + Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(pin))).ToLowerInvariant();
+        var profile = RenderProfile(workspace, hostFile);
+        if (!File.Exists(hostFile)) WorkspaceStore.AtomicWrite(hostFile, pin);
+        else if (File.ReadAllText(hostFile) != pin) throw new SetupException("host_key_mismatch");
+        var destination = store.ProfileFile(workspace);
+        if (!File.Exists(destination) || File.ReadAllText(destination) != profile)
+            WorkspaceStore.AtomicWrite(destination, profile);
     }
 
     public static async Task VerifyPort(Workspace workspace)

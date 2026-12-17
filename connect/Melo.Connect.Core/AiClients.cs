@@ -50,7 +50,7 @@ public sealed class AiClients(WorkspaceStore store, SshSetup ssh)
         if (!actual.TryGetProperty("command", out var command) || !actual.TryGetProperty("args", out var args) ||
             args.ValueKind != JsonValueKind.Array) return Registration.NameTaken;
         Route route;
-        try { route = ssh.RouteFor(workspace); }
+        try { route = ssh.RouteFor(workspace, requireProfile: false); }
         catch (SetupException) { return Registration.NameTaken; }
         return string.Equals(command.GetString(), route.Command.Path, OperatingSystem.IsWindows()
                    ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) &&
@@ -68,34 +68,28 @@ public sealed class AiClients(WorkspaceStore store, SshSetup ssh)
             operation == "remove" && status == Registration.Unregistered) return;
         if (operation is not ("register" or "remove" or "repair")) throw new ArgumentException(nameof(operation));
 
-        await Backup(client, workspace);
         string[] remove = client == AiClient.Codex ? ["mcp", "remove", workspace.Alias]
             : ["mcp", "remove", "--scope", "user", workspace.Alias];
         if (operation == "remove")
         {
+            await Backup(client, workspace);
             if ((await Processes.Run(tool, remove)).ExitCode != 0) throw new SetupException("client_registration_failed");
             return;
         }
 
+        if (operation == "repair") await ssh.VerifyAndConfigure(workspace);
         var report = await ssh.Probe(workspace);
         if (report.Code != "connected") throw new SetupException(report.Code);
+        // The working registration already points to the current managed profile.
+        if (status == Registration.Registered) return;
+        await Backup(client, workspace);
         var route = ssh.RouteFor(workspace);
         string[] add = client == AiClient.Codex
             ? ["mcp", "add", workspace.Alias, "--", route.Command.Path, .. route.Arguments]
             : ["mcp", "add-json", "--scope", "user", workspace.Alias, JsonSerializer.Serialize(
                 new { type = "stdio", command = route.Command.Path, args = route.Arguments })];
-        var replacing = status == Registration.Registered;
-        if (replacing && (await Processes.Run(tool, remove)).ExitCode != 0) throw new SetupException("client_registration_failed");
-        try
-        {
-            if ((await Processes.Run(tool, add)).ExitCode != 0 ||
-                await Inspect(client, workspace) != Registration.Registered) throw new SetupException("client_registration_failed");
-        }
-        catch
-        {
-            if (replacing && await Inspect(client, workspace) == Registration.Unregistered) await Processes.Run(tool, add);
-            throw;
-        }
+        await Processes.Run(tool, add);
+        if (await Inspect(client, workspace) != Registration.Registered) throw new SetupException("client_registration_failed");
     }
 
     private async Task Backup(AiClient client, Workspace workspace)

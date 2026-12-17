@@ -95,8 +95,10 @@ try
                 await ai.Change(client, workspace, "register");
                 await ai.Change(client, workspace, "register");
                 Check(await ai.Inspect(client, workspace) == Registration.Registered, $"{client} registers without duplication");
+                File.Delete(labStore.ProfileFile(workspace));
                 await ai.Change(client, workspace, "repair");
-                Check(await ai.Inspect(client, workspace) == Registration.Registered, $"{client} repairs its own binding");
+                Check(File.Exists(labStore.ProfileFile(workspace)) && await ai.Inspect(client, workspace) == Registration.Registered,
+                    $"{client} repairs its profile in place");
             }
             finally { await ai.Change(client, workspace, "remove"); }
             Check(await ai.Inspect(client, workspace) == Registration.Unregistered, $"{client} removes only its binding");

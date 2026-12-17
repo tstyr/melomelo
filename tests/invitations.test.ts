@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { MessageFlags } from 'discord.js';
 import type { Interaction } from 'discord.js';
 import { DiscordUI } from '../src/discord-ui.js';
 import { Invitations } from '../src/invitations.js';
 import { SharedMemory } from '../src/memory.js';
+import { MeloService } from '../src/service.js';
+import { Store } from '../src/storage.js';
 import { alice, bob, channels, fixture, guild } from './fixtures.js';
 
 const input = { discord: bob, github: 'bob', project: 'beta', permission: 'reader', minutes: 10 };
@@ -16,6 +21,34 @@ function publicBlob() {
     Buffer.from([0, 0, 0, 32]), Buffer.from(jwk.x!, 'base64url')]).toString('base64');
 }
 const submission = (code: string, key = publicBlob()) => 'melo1.' + code + '.ssh-ed25519.' + key;
+
+test('招待の試行制限は無効入力も数え、SQLite の再起動とアカウント分離を維持する', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'melo-invite-attempts-'));
+  const path = join(directory, 'melo.sqlite');
+  const f = fixture(path);
+  let restarted: Store | undefined;
+  try {
+    const invites = new Invitations(f.melo);
+    const invite = invites.create(alice, { ...input, minutes: 30 });
+    for (let count = 0; count < 5; count++) assert.throws(() => invites.request(bob, 'invalid'), /参加申請/);
+    assert.throws(() => invites.request(bob, submission(invite.code)), /試行回数/);
+    assert.throws(() => invites.request(other, submission(invite.code)), /アカウント/);
+    f.store.db.close();
+    restarted = new Store(path);
+    const afterRestart = new Invitations(new MeloService(f.config, restarted, f.clock.now));
+    assert.throws(() => afterRestart.request(bob, submission(invite.code)), /試行回数/);
+    f.clock.advance(600);
+    restarted.setSetting('unrelated-setting', 1);
+    restarted.prune(f.clock.now(), 90);
+    assert.equal(restarted.db.prepare("SELECT count(*) AS count FROM settings WHERE name GLOB 'invite-attempt:*'").get()?.count, 0);
+    assert.equal(restarted.getSetting('unrelated-setting'), 1);
+    assert.equal(afterRestart.request(bob, submission(invite.code)).id, invite.id);
+  } finally {
+    if (f.store.db.isOpen) f.store.db.close();
+    restarted?.db.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
 
 test('招待コードはハッシュ保存され、対象者、期限、単回利用、承認順序を強制する', () => {
   const f = fixture();
