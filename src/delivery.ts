@@ -1,5 +1,6 @@
 import { DiscordAPIError, OverwriteType, ChannelType, PermissionFlagsBits } from 'discord.js';
 import type { APIEmbed, Client, Message, TextChannel } from 'discord.js';
+import { allowsBotAdministrator } from './config.js';
 import type { Project } from './config.js';
 import { md, palette, runLabel } from './discord-ui.js';
 import type { GitHubReader } from './github.js';
@@ -15,7 +16,7 @@ export interface DeliveryPort {
   edit(channelId: string, messageId: string, embed: APIEmbed): Promise<boolean>;
   exists(channelId: string, messageId: string): Promise<boolean>;
 }
-class DeliveryError extends Error {}
+export class DeliveryError extends Error {}
 
 function safeFailure(error: unknown) {
   if (error instanceof DeliveryError) return error.message;
@@ -61,9 +62,11 @@ export class DiscordPort implements DeliveryPort {
     const bot = await channel.guild.members.fetchMe({ force: true });
     const view = PermissionFlagsBits.ViewChannel;
     const everyone = channel.permissionOverwrites.cache.get(config.guildId);
-    if (bot.permissions.has(PermissionFlagsBits.Administrator)
-      || !channel.permissionsFor(bot).has([view, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks, PermissionFlagsBits.ReadMessageHistory])) {
-      throw new DeliveryError('melo の権限に管理者を含めず、閲覧・投稿・埋め込み・履歴を付与してください');
+    if (bot.permissions.has(PermissionFlagsBits.Administrator) && !allowsBotAdministrator(config, bot.id)) {
+      throw new DeliveryError('melo の管理者権限が設定で許可されていません');
+    }
+    if (!channel.permissionsFor(bot).has([view, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks, PermissionFlagsBits.ReadMessageHistory])) {
+      throw new DeliveryError('melo に閲覧・投稿・埋め込み・履歴の権限を付与してください');
     }
     const overrides = channel.permissionOverwrites.cache;
     return destinationAudience({
@@ -73,7 +76,8 @@ export class DiscordPort implements DeliveryPort {
       ownerId: channel.guild.ownerId,
       explicitViewers: overrides.filter(override => override.type === OverwriteType.Member && override.allow.has(view)
         && override.id !== bot.id).map(override => override.id),
-      administratorRoles: roles.filter(role => role.permissions.has(PermissionFlagsBits.Administrator)).map(role => role.id),
+      administratorRoles: roles.filter(role => role.permissions.has(PermissionFlagsBits.Administrator)
+        && !(role.managed && role.tags?.botId === bot.id)).map(role => role.id),
       trustedAdminRoles: config.trustedDiscordAdminRoleIds,
     });
   }

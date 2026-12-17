@@ -10,6 +10,7 @@ Discord Gateway は `Guilds` Intent を使います。すべての対話は指�
 | F05–F07 作業・引き継ぎ | 状態遷移、作業 ID、申告範囲の重複警告、担当者による更新、構造化した引き継ぎ |
 | F08 MCP | 17 ツール、STDIO、個別の資格情報、構造化出力 |
 | F09–F10 永続化・運用 | スキーマ移行、外部キー、WAL、トランザクション、SQLite オンラインバックアップ、監査・通知保持、バックオフ、systemd |
+| alpha.2 共有メモリ | プロジェクト単位の分類、追記型の版管理、SQLite FTS5、件数を限定したコンテキスト、既存作業や引き継ぎとの関連付け |
 
 初回同期は基準時刻と現在の Open Issue・PR、最近のビルドとリリースを保存します。同期成功時にスナップショット、カーソル、検出イベント、Outbox を同時にコミットします。PR の関連イベントと同一作業の進捗は45秒間集約します。通知の送信前に試行と次回時刻を保存し、同じ通知には同じ Discord nonce を使います。Discord が nonce を重複排除するのは直近数分です。送信応答が失われた後に時間を置いて再試行すると、同じ通知が投稿される場合があります。[Discord Create Message](https://docs.discord.com/developers/resources/message#create-message)
 

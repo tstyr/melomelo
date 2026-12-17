@@ -1,6 +1,6 @@
 {
   "name": "melomelo",
-  "version": "0.1.0-alpha.1",
+  "version": "0.1.0-alpha.2",
   "private": true,
   "type": "module",
   "engines": {
@@ -11,6 +11,7 @@
     "start": "node dist/src/main.js",
     "test": "npm run build && node --test dist/tests/*.test.js",
     "config:check": "node dist/src/admin.js check",
+    "preflight": "node dist/src/preflight.js",
     "backup": "node dist/src/admin.js backup",
     "db:check": "node dist/src/admin.js integrity"
   },

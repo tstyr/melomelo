@@ -2,6 +2,7 @@ import {
   SlashCommandBuilder, SlashCommandSubcommandBuilder, SlashCommandStringOption, SlashCommandIntegerOption,
 } from 'discord.js';
 import type { SlashCommandOptionsOnlyBuilder } from 'discord.js';
+import { memoryLabels } from './memory.js';
 
 const slash = (name: string, description: string) => new SlashCommandBuilder().setName(name).setDescription(description);
 const project = (option: SlashCommandStringOption, required = true) => option.setName('project').setDescription('対象プロジェクト')
@@ -61,4 +62,25 @@ export const commands = [
       .addIntegerOption(option => number(option, 'id', '引き継ぎ ID')))
     .addSubcommand(sub => sub.setName('list').setDescription('引き継ぎ一覧')
       .addStringOption(option => project(option)).addIntegerOption(page)),
+  slash('memory', 'プロジェクトの共有メモリ')
+    .addSubcommand(sub => sub.setName('context').setDescription('有効な共有メモリ、作業、引き継ぎを確認')
+      .addStringOption(option => project(option)))
+    .addSubcommand(sub => sub.setName('search').setDescription('共有メモリを検索')
+      .addStringOption(option => project(option))
+      .addStringOption(option => text(option, 'query', '検索語（空欄は最新順）', 128))
+      .addStringOption(option => option.setName('category').setDescription('分類')
+        .addChoices(...Object.entries(memoryLabels).map(([value, name]) => ({ name, value }))))
+      .addIntegerOption(option => page(option).setMaxValue(100)))
+    .addSubcommand(sub => sub.setName('show').setDescription('共有メモリ本文を表示')
+      .addStringOption(option => project(option))
+      .addIntegerOption(option => number(option, 'id', '共有メモリ ID'))
+      .addIntegerOption(option => number(option, 'revision', '参照する版番号', false)))
+    .addSubcommand(sub => sub.setName('save').setDescription('共有メモリを保存')
+      .addStringOption(option => project(option))
+      .addStringOption(option => option.setName('category').setDescription('分類').setRequired(true)
+        .addChoices(...Object.entries(memoryLabels).map(([value, name]) => ({ name, value }))))
+      .addIntegerOption(option => number(option, 'work', '関連作業 ID', false))
+      .addIntegerOption(option => number(option, 'handoff', '引き継ぎ ID', false))
+      .addIntegerOption(option => number(option, 'issue', '関連 Issue 番号', false))
+      .addIntegerOption(option => number(option, 'pr', '関連 PR 番号', false))),
 ].map(command => command.toJSON());
