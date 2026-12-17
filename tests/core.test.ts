@@ -5,12 +5,20 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
-import { parseConfig } from '../src/config.js';
+import { allowsBotAdministrator, parseConfig } from '../src/config.js';
 import { Workflows } from '../src/mcp.js';
 import { Store } from '../src/storage.js';
 import { alice, bob, channels, fixture, guild, handoff, rawConfig } from './fixtures.js';
 
 const work = { project_id: 'alpha', title: '画面を更新', agent: 'Codex', issue: 18, branch: 'feat/ui', scope: ['src/media/'] };
+
+test('Discord の Administrator は明示的な許可と専用 Bot ID の両方を確認する', () => {
+  assert.equal(allowsBotAdministrator(parseConfig(rawConfig()), alice), false);
+  assert.throws(() => parseConfig({ ...rawConfig(), discordAllowAdministrator: true }), /専用 Bot の ID/);
+  const config = parseConfig({ ...rawConfig(), discordBotId: alice, discordAllowAdministrator: true });
+  assert.equal(allowsBotAdministrator(config, alice), true);
+  assert.equal(allowsBotAdministrator(config, bob), false);
+});
 
 test('設定の重複検出、無効化の履歴保持、既存 ID の差し替え防止', () => {
   const raw = rawConfig();

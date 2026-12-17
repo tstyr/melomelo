@@ -34,6 +34,7 @@ export type Person = z.infer<typeof person>;
 const configSchema = z.strictObject({
   guildId: snowflake,
   discordBotId: snowflake.optional(),
+  discordAllowAdministrator: z.boolean().default(false),
   commandChannelIds: z.array(snowflake).min(1).max(10),
   dashboardChannelId: snowflake,
   aiLogChannelId: snowflake,
@@ -55,6 +56,7 @@ const configSchema = z.strictObject({
   check(unique(config.people.map(p => p.githubLogin.toLowerCase())), ['people'], 'GitHub アカウントが重複しています');
   check(unique(config.people.flatMap(p => p.mcpTokenHash ? [p.mcpTokenHash] : [])), ['people'], 'MCP 資格情報が重複しています');
   check(config.people.some(p => p.admin), ['people'], '設定管理者が必要です');
+  check(!config.discordAllowAdministrator || !!config.discordBotId, ['discordBotId'], 'Administrator を許可するには専用 Bot の ID が必要です');
   check(unique(config.projects.map(p => p.id)), ['projects'], 'プロジェクト ID が重複しています');
   check(unique(config.projects.map(p => repoKey(p))), ['projects'], 'リポジトリが重複しています');
   const shared = [config.dashboardChannelId, config.aiLogChannelId, ...config.commandChannelIds];
@@ -87,6 +89,10 @@ export function configFromFile(path: string): Config {
 
 export function repoKey(p: Pick<Project, 'owner' | 'repo'>): string {
   return (p.owner + '/' + p.repo).toLowerCase();
+}
+
+export function allowsBotAdministrator(config: Pick<Config, 'discordAllowAdministrator' | 'discordBotId'>, botId: string) {
+  return config.discordAllowAdministrator && config.discordBotId === botId;
 }
 
 export function repositoryUrl(p: Project): string {

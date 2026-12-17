@@ -1,6 +1,6 @@
 import { ChannelType, DiscordAPIError, PermissionFlagsBits, REST, Routes } from 'discord.js';
 import type { APIGuild, APIGuildMember, APIGuildTextChannel, APIRole, APIUser } from 'discord.js';
-import { configFromFile, environment, readCredential, repoKey } from './config.js';
+import { allowsBotAdministrator, configFromFile, environment, readCredential, repoKey } from './config.js';
 import { DeliveryError, destinationAudience } from './delivery.js';
 import { GitHub, githubError } from './github.js';
 
@@ -53,7 +53,9 @@ async function preflight() {
     const roles = await rest.get(Routes.guildRoles(guild.id)) as APIRole[];
     const admin = roles.filter(role => (BigInt(role.permissions) & PermissionFlagsBits.Administrator) !== 0n);
     const botAdmin = admin.some(role => role.id === guild.id || member.roles.includes(role.id));
-    check('discord/guild-member', !botAdmin, botAdmin ? 'melo の管理者権限を解除してください' : undefined);
+    const allowAdmin = allowsBotAdministrator(config, user.id);
+    check('discord/guild-member', !botAdmin || allowAdmin, botAdmin
+      ? (allowAdmin ? '専用 Bot の管理者権限を設定で許可しています' : '専用 Bot の管理者権限が設定で許可されていません') : undefined);
     const projects = config.projects.filter(project => project.enabled);
     const ids = new Set([...config.commandChannelIds, config.dashboardChannelId,
       ...projects.flatMap(project => [project.githubChannelId, project.aiLogChannelId ?? config.aiLogChannelId])]);
@@ -76,7 +78,8 @@ async function preflight() {
           roleAllowsView: overwrites.some(entry => entry.type === 0 && (BigInt(entry.allow) & view) !== 0n),
           explicitViewers: overwrites.filter(entry => entry.type === 1 && entry.id !== user.id
             && (BigInt(entry.allow) & view) !== 0n).map(entry => entry.id),
-          administratorRoles: admin.map(role => role.id), trustedAdminRoles: config.trustedDiscordAdminRoleIds,
+          administratorRoles: admin.filter(role => !(role.managed && role.tags?.bot_id === user.id)).map(role => role.id),
+          trustedAdminRoles: config.trustedDiscordAdminRoleIds,
         });
         const mapped = projects.filter(p => id === config.dashboardChannelId
           || p.githubChannelId === id || (p.aiLogChannelId ?? config.aiLogChannelId) === id);

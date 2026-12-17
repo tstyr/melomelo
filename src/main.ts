@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Client, Events, GatewayIntentBits, Routes } from 'discord.js';
-import { configFromFile, environment, readCredential } from './config.js';
+import { allowsBotAdministrator, configFromFile, environment, readCredential } from './config.js';
 import { Delivery, DiscordPort } from './delivery.js';
 import { commands } from './discord-commands.js';
 import { DiscordUI } from './discord-ui.js';
@@ -80,8 +80,8 @@ async function main() {
       registerAfter = Date.now() + 60_000;
       const guild = await discord.guilds.fetch(config.guildId);
       const bot = await guild.members.fetchMe({ force: true });
-      if (bot.permissions.has('Administrator')) {
-        log('discord_setup_failed', { reason: 'melo の管理者権限を解除してください' });
+      if (bot.permissions.has('Administrator') && !allowsBotAdministrator(config, bot.id)) {
+        log('discord_setup_failed', { reason: 'melo の管理者権限を解除するか、専用 Bot の設定で明示的に許可してください' });
         return;
       }
       const current = await guild.commands.fetch();
