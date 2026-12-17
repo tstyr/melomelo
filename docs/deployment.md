@@ -1,0 +1,77 @@
+# 自宅 Linux での導入
+
+以下は systemd 249 以降を備えた Linux の例です。導入前に OS、CPU、RAM、空き容量、Node.js を実機で確認します。x86-64 では Node.js 24 の配布バイナリの対応を確認し、既存 Node.js との共存が必要なら専用パスを使用してください。専用パスを使用するときは unit の `ExecStart` と SSH 固定コマンドの Node.js パスを合わせます。
+
+```sh
+cat /etc/os-release
+uname -m
+lscpu
+free -h
+df -h /opt /var
+/usr/bin/node --version
+/usr/bin/node -e "console.log(new (require('node:sqlite').DatabaseSync)(':memory:').prepare('SELECT sqlite_version() AS version').get())"
+systemctl --version
+```
+
+## インストール
+
+1. リリース候補のソースを取得し、一般ユーザーで `npm ci`、`npm test`、`npm prune --omit=dev` を実行します。Node.js 24 用の依存関係がロックファイルから導入されます。ビルド済みの `dist/src` と `node_modules` を含む配置先を `/opt/melo/releases/v0.1.0-alpha.1` にし、ファイルを root 所有・他ユーザー書き込み不可にします。`/opt/melo/current` はそのリリースを指すシンボリックリンクとします。
+2. 既存の同名ユーザー・グループがないことを確認し、専用ユーザーを作成します。設定ディレクトリは root 専用です。データ用 `/var/lib/melo` とソケット用 `/run/melo` は unit が用意します。
+
+   ```sh
+   sudo groupadd --system melo-bridge
+   sudo useradd --system --gid melo-bridge --home-dir /nonexistent --shell /usr/sbin/nologin melo
+   sudo install -d -m 0700 /etc/melo
+   cp config/projects.example.json config/projects.json
+   # エディターで設定を入力し、次にローカル検証する。
+   npm run config:check -- config/projects.json
+   sudo install -m 0600 config/projects.json /etc/melo/projects.json
+   ```
+
+3. トークンを一つずつ端末で非表示入力します。入力がファイルに入るようにし、シェル引数にトークンを含めないでください。
+
+   ```sh
+   sudo bash -c 'umask 077; read -rs -p "Discord token: " melo_token; printf "\n"; test -n "$melo_token" && printf "%s\n" "$melo_token" > /etc/melo/discord.token'
+   sudo bash -c 'umask 077; read -rs -p "GitHub token: " melo_token; printf "\n"; test -n "$melo_token" && printf "%s\n" "$melo_token" > /etc/melo/github.token'
+   ```
+
+4. unit を設置して検証します。起動時に melo は設定された Guild にコマンドを登録し、ダッシュボードを送信または更新します。初回は許可された対象を指定してください。
+
+   ```sh
+   sudo install -m 0644 deploy/systemd/melo.service /etc/systemd/system/melo.service
+   sudo systemd-analyze verify /etc/systemd/system/melo.service
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now melo.service
+   systemctl status melo.service --no-pager
+   sudo journalctl -u melo.service -n 50 --no-pager
+   ```
+
+サービスは `LoadCredential` で資格情報を読み込みます。開発機で直接起動する場合は `.env.example` の設定ファイルと資格情報パスをコピーして入力し、Windows の ACL または Unix の `chmod 600` で資格情報を保護します。別々のファイルにトークンだけを書き込み、`node --env-file=.env dist/src/main.js` を実行します。[systemd の LoadCredential](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html#LoadCredential=)
+
+## 設定変更、停止、更新
+
+- プロジェクト追加は `projects.json` の `projects` に設定を足します。既存チャンネルの ID とメンバーを指定し、設定を検証してからファイルを配置し直し、`sudo systemctl restart melo.service` で反映します。
+- 無効化は `enabled` を `false` に変更して反映します。そのプロジェクトの履歴は SQLite に保持されます。設定と既存プロジェクト ID のリポジトリ対応を維持してください。
+- 一時停止は `sudo systemctl stop melo.service`、再開は `sudo systemctl start melo.service` です。`journalctl -u melo.service` と Discord の `/status` で状態を確認します。
+- 更新時は先に SQLite をバックアップして、新版を別ディレクトリでビルド・テストします。サービスを停止し、`/opt/melo/current` のリンクを新しいリリースに切り替えて起動します。稼働、GitHub 同期、MCP 接続を確認します。ロールバックでは旧版を指すリンクに戻し、必要なら更新前のバックアップも復元します。ロールバック時に更新後のデータを失う可能性があるため、その時点の DB も退避します。
+- アンインストールでは `sudo systemctl disable --now melo.service` を実行します。その後 unit を取り外し、`sudo systemctl daemon-reload` を実行します。専用 SSH 鍵とアプリの資格情報を失効し、不要になったコードやアカウントは管理者が確認して整理します。SQLite やバックアップを削除する場合は別途承認を得ます。
+
+## バックアップと復元
+
+SQLite のオンラインバックアップを使って書き込み中の整合性を維持します。バックアップ先はローカルの保護されたディレクトリを使い、所有者だけにアクセスを許可します。
+
+```sh
+sudo install -d -m 0700 -o melo -g melo-bridge /var/backups/melo
+sudo -u melo env MELO_DB=/var/lib/melo/melo.sqlite /usr/bin/node /opt/melo/current/dist/src/admin.js backup "/var/backups/melo/melo-$(date -u +%Y%m%dT%H%M%SZ).sqlite"
+sudo -u melo /usr/bin/node /opt/melo/current/dist/src/admin.js integrity /var/backups/melo/SELECTED.sqlite
+```
+
+復元時はサービスを停止します。作業ディレクトリを作成し、既存の `melo.sqlite`、存在する場合は `melo.sqlite-wal` と `melo.sqlite-shm` も一緒に退避します。整合性検査を通過したバックアップを `sudo install -o melo -g melo-bridge -m 0600 /var/backups/melo/SELECTED.sqlite /var/lib/melo/melo.sqlite` で配置します。再起動後に引き継ぎ ID、Outbox、同期時刻を確認します。古いバックアップからの復元では、バックアップ後に送信済みの通知が再送される場合があります。
+
+設定や資格情報のバックアップは SQLite と別に保護します。SQLite は行を削除した領域を再利用します。ディスクに返す必要がある場合はバックアップ後、メンテナンス時間に DB を停止して SQLite の `VACUUM` を実行してください。
+
+## ログと負荷
+
+melo の JSON ログは journald に出力されます。`journalctl --disk-usage` とホストの journald 設定を確認します。保存量やローテーションの変更は他サービスへの影響を確認したうえで管理者が行います。
+
+アイドル時の負荷は起動・初回同期後の10分間を目安に測ります。`systemctl show melo.service -p MainPID -p MemoryCurrent -p CPUUsageNSec` の CPU 差分を経過ナノ秒で割って100を掛け、1 CPU コアを100%とする割合を求めます。`ps -o rss= -p PID` の RSS は KiB です。SSH ブリッジを接続した状態ではその Node.js プロセスの RSS も別途足します。合計 RSS の目標は150 MB、初版の目安は300 MB 以下、アイドル CPU の目標は1%未満です。測定時は機種、OS、Node.js の版、同期頻度、接続ユーザー数を記録します。

@@ -1,0 +1,16 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+config/*.json
+!config/*.example.json
+*.sqlite*
+*.db
+*.db-*
+*.key
+*.pem
+*.sock
+*.credential
+backups/
+data/

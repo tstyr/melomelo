@@ -1,0 +1,256 @@
+import {
+  ActionRowBuilder, escapeMarkdown, MessageFlags, ModalBuilder, TextInputBuilder, TextInputStyle,
+} from 'discord.js';
+import type {
+  AutocompleteInteraction, ChatInputCommandInteraction, Interaction, ModalSubmitInteraction,
+} from 'discord.js';
+import { z } from 'zod';
+import { repositoryUrl } from './config.js';
+import type { GitHubReader, Run } from './github.js';
+import { Workflows, version } from './mcp.js';
+import { UserError, stateLabel } from './model.js';
+import type { Handoff } from './model.js';
+
+export const palette = { default: 0xBFA6EB, success: 0x78C6A3, warning: 0xE9C477, failure: 0xE77F8E, progress: 0x8FA8E8 };
+export const md = (input: string, limit = 1000) => escapeMarkdown(input).slice(0, limit);
+const ephemeral = MessageFlags.Ephemeral;
+type ReplyTarget = ChatInputCommandInteraction | ModalSubmitInteraction;
+
+const help = [
+  '/project list と /project info で登録状況を確認できます。',
+  '/issues、/prs、/build で GitHub を照会できます。',
+  '/work start で作業 ID を発行し、progress、block、review、pause、done で報告します。',
+  '/handoff save で引き継ぎ、/handoff show で全文を確認できます。',
+  '/status で接続と同期の状態を確認できます。',
+].join('\n');
+
+export function runLabel(run: Run) {
+  if (run.conclusion === 'success') return '成功';
+  if (run.conclusion === 'failure' || run.conclusion === 'timed_out' || run.conclusion === 'startup_failure') return '失敗 · ' + run.conclusion;
+  return run.conclusion ?? run.status ?? '不明';
+}
+
+function chunks(text: string, length = 1850) {
+  const remaining = [...text];
+  const result = [];
+  while (remaining.length) {
+    let cut = 0;
+    let line = -1;
+    let units = 0;
+    while (cut < remaining.length && units + remaining[cut]!.length <= length) {
+      const part = remaining[cut++]!;
+      units += part.length;
+      if (part === '\n') line = cut;
+    }
+    result.push(remaining.splice(0, cut === remaining.length || line < cut / 2 ? cut : line).join(''));
+  }
+  return result;
+}
+
+async function respond(target: ReplyTarget, text: string) {
+  const [first, ...extra] = chunks(text || '該当する項目がありません');
+  await target.editReply({ content: first, flags: MessageFlags.SuppressEmbeds });
+  for (const content of extra) await target.followUp({ content, flags: ephemeral | MessageFlags.SuppressEmbeds });
+}
+
+const handoffFields = [
+  ['changed', '変更箇所'], ['completed', '完了事項'], ['remaining', '未完了事項'],
+  ['tests_reported', 'テスト結果（実行者の報告）'], ['known_issues', '既知の問題'],
+] as const;
+type ModalData = {
+  actor: string; expires: number; work_id: number;
+  handoff: Pick<Handoff, 'summary' | 'next' | 'branch' | 'commit' | 'issue' | 'pr_url'>;
+};
+
+export class DiscordUI {
+  private readonly work: Workflows;
+  private readonly formatter: Intl.DateTimeFormat;
+  private readonly modals = new Map<string, ModalData>();
+
+  constructor(readonly reader: GitHubReader, readonly connected: () => boolean, readonly started: number,
+    readonly onFailure: () => void) {
+    this.work = new Workflows(reader);
+    this.formatter = new Intl.DateTimeFormat('ja-JP', {
+      timeZone: reader.melo.config.timeZone, dateStyle: 'short', timeStyle: 'medium',
+    });
+  }
+
+  format(time: string | null) {
+    return time ? this.formatter.format(new Date(time)) + ' ' + this.reader.melo.config.timeZone : '未取得';
+  }
+
+  async onInteraction(interaction: Interaction) {
+    if (interaction.isAutocomplete()) { await this.autocomplete(interaction); return; }
+    if (!interaction.isChatInputCommand() && !interaction.isModalSubmit()) return;
+    try {
+      const user = this.reader.melo.discordActor(interaction.guildId, interaction.channelId ?? '', interaction.user.id);
+      if (interaction.isChatInputCommand() && interaction.commandName === 'handoff' && interaction.options.getSubcommand() === 'save') {
+        await this.openHandoff(interaction, user.discordId);
+        return;
+      }
+      await interaction.deferReply({ flags: ephemeral });
+      const text = interaction.isModalSubmit() ? await this.saveHandoff(interaction, user.discordId)
+        : await this.execute(interaction, user.discordId);
+      await respond(interaction, text);
+    } catch (error) {
+      const validation = error instanceof z.ZodError;
+      if (!validation && !(error instanceof UserError)) this.onFailure();
+      const content = validation ? '入力形式、文字数、秘密情報の混入を確認してください'
+        : error instanceof UserError ? error.message : 'melo で操作を処理できませんでした';
+      if (interaction.deferred || interaction.replied) await interaction.editReply({ content });
+      else await interaction.reply({ content, flags: ephemeral });
+    }
+  }
+
+  private async autocomplete(interaction: AutocompleteInteraction) {
+    try {
+      const actor = this.reader.melo.discordActor(interaction.guildId, interaction.channelId, interaction.user.id);
+      const filter = interaction.options.getFocused().toLowerCase();
+      const available = await new Promise<Awaited<ReturnType<GitHubReader['projects']>>>(resolve => {
+        const timer = setTimeout(() => resolve([]), 1400);
+        void this.reader.projects(actor.discordId).then(resolve, () => resolve([])).finally(() => clearTimeout(timer));
+      });
+      const configured = available.filter(p => p.id.includes(filter)).slice(0, 25)
+        .map(p => ({ name: p.name + ' · ' + p.id, value: p.id }));
+      await interaction.respond(configured);
+    } catch {
+      if (!interaction.responded) await interaction.respond([]);
+    }
+  }
+
+  private async openHandoff(target: ChatInputCommandInteraction, actor: string) {
+    const now = Date.now();
+    for (const [id, pending] of this.modals) if (pending.expires < now) this.modals.delete(id);
+    if (this.modals.size >= 50) throw new UserError('入力フォームが混み合っています。時間をおいて実行してください');
+    const opts = target.options;
+    const id = 'melo:handoff:' + target.id;
+    const modal = new ModalBuilder().setTitle('melo · 引き継ぎ').setCustomId(id);
+    for (const [key, label] of handoffFields) {
+      modal.addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(
+        new TextInputBuilder().setCustomId(key).setLabel(label).setMaxLength(1200).setRequired(true).setStyle(TextInputStyle.Paragraph)));
+    }
+    this.modals.set(id, {
+      actor, expires: now + 900_000, work_id: opts.getInteger('id', true),
+      handoff: {
+        summary: opts.getString('summary', true), next: opts.getString('next', true),
+        branch: opts.getString('branch') ?? undefined, commit: opts.getString('commit') ?? undefined,
+        issue: opts.getInteger('issue') ?? undefined, pr_url: opts.getString('pr') ?? undefined,
+      },
+    });
+    await target.showModal(modal);
+  }
+
+  private async saveHandoff(target: ModalSubmitInteraction, actor: string) {
+    const pending = this.modals.get(target.customId);
+    if (!pending || pending.actor !== actor || pending.expires < Date.now()) {
+      throw new UserError('フォームの有効期限が切れました。/handoff save を再実行してください');
+    }
+    const fields = Object.fromEntries(handoffFields.map(([key]) => [key, target.fields.getTextInputValue(key)]));
+    const handoff = await this.work.save(actor, { work_id: pending.work_id, request_id: target.id,
+      structured_handoff: { ...pending.handoff, ...fields } });
+    this.modals.delete(target.customId);
+    return '引き継ぎ #' + handoff.id + ' を保存しました';
+  }
+
+  private async execute(command: ChatInputCommandInteraction, actor: string): Promise<string> {
+    const opts = command.options;
+    const sub = opts.getSubcommand(false);
+    const optionalProject = opts.getString('project') ?? undefined;
+    const project = () => this.reader.require(actor, opts.getString('project', true));
+    const page = opts.getInteger('page') ?? 1;
+    const id = () => opts.getInteger('id', true);
+    const melo = this.reader.melo;
+    switch (command.commandName) {
+      case 'help': return help;
+      case 'status': {
+        const projects = await this.reader.projects(actor);
+        const pending = melo.store.db.prepare('SELECT count(*) AS total FROM outbox WHERE project_id=? AND sent_at IS NULL');
+        const noticeCount = projects.reduce((total, p) => total + Number(pending.get(p.id)?.total), 0);
+        const synced = projects.map(p => {
+          const state = melo.store.getSync(p.id);
+          return md(p.name) + ' · ' + this.format(state.synced_at) + (state.error ? ' · ' + state.error : '');
+        });
+        return ['melo v' + version + ' · Discord ' + (this.connected() ? '接続中' : '再接続待ち'),
+          '稼働 ' + Math.floor((Date.now() - this.started) / 60_000) + ' 分 · 保留通知 ' + noticeCount + ' 件', ...synced].join('\n');
+      }
+      case 'project':
+        if (sub === 'list') {
+          return (await this.reader.projects(actor)).map(p => md(p.name) + ' · ' + p.id + ' · <' + repositoryUrl(p) + '>').join('\n');
+        } else {
+          const state = this.reader.status(await project());
+          return [md(state.name) + ' · <' + state.url + '>',
+            'Open Issue ' + (state.open_issues ?? '未取得') + ' · Open PR ' + (state.open_prs ?? '未取得'),
+            '進行中 ' + state.total + ' · ブロッカー ' + state.blocked,
+            'CI ' + (state.ci ? runLabel(state.ci) : '未取得'),
+            '最終同期 ' + this.format(state.fetched_at) + (state.stale ? ' · 更新停止中' : ''),
+            state.error].filter(Boolean).join('\n');
+        }
+      case 'issues': {
+        const data = await this.reader.issues(actor, await project(), { mine: opts.getBoolean('mine') ?? undefined,
+          assignee: opts.getString('assignee') ?? undefined, limit: 15, page });
+        return this.queryText(data, data.data.map(issue => '#' + issue.number + ' ' + md(issue.title, 170)
+          + (issue.assignees.length ? ' · ' + issue.assignees.join(', ') : '') + ' · <' + issue.url + '>'), page);
+      }
+      case 'prs': {
+        const data = await this.reader.pulls(await project(), { review_waiting: opts.getBoolean('waiting') ?? undefined, limit: 15, page });
+        return this.queryText(data, data.data.map(pr => '#' + pr.number + ' ' + md(pr.title, 170) + ' · '
+          + (pr.draft ? '下書き' : pr.review_waiting ? 'レビュー待ち ' + pr.reviewers.join(', ') : 'オープン')
+          + ' · <' + pr.url + '>'), page);
+      }
+      case 'build': {
+        const data = await this.reader.builds(await project(), opts.getString('ref') ?? undefined);
+        return this.queryText(data, data.data.map(run => runLabel(run) + ' · ' + md(run.name, 120)
+          + ' · ' + md(run.ref ?? '', 80) + ' · <' + run.url + '>'));
+      }
+      case 'work': {
+        if (sub === 'list') return (await this.work.list(actor, optionalProject, page)).map(item =>
+          '#' + item.id + ' · ' + item.project_id + ' · ' + md(item.title, 160) + ' · ' + stateLabel[item.status]
+          + ' · ' + melo.actorLabel(item.actor_id) + ' / ' + item.agent
+          + ' · 最終報告から ' + Math.floor(item.minutes_since_report / 60) + ' 時間').join('\n');
+        if (sub === 'show') {
+          const item = await this.work.work(actor, id());
+          return ['作業 #' + item.id + ' · ' + stateLabel[item.status] + ' · ' + md(item.title),
+            melo.actorLabel(item.actor_id) + ' / ' + item.agent, item.issue ? 'Issue #' + item.issue : '',
+            item.branch && md(item.branch), item.category && md(item.category), item.scope.map(path => md(path, 200)).join(', '),
+            '最終報告 ' + this.format(item.updated_at), item.summary && md(item.summary), item.completed && '完了 ' + md(item.completed),
+            item.remaining && '残り ' + md(item.remaining)].filter(Boolean).join('\n');
+        }
+        if (sub === 'start') {
+          const created = await this.work.start(actor, {
+            project_id: optionalProject, title: opts.getString('title', true), agent: opts.getString('agent', true),
+            issue: opts.getInteger('issue') ?? undefined, branch: opts.getString('branch') ?? undefined,
+            scope: opts.getString('scope')?.split(',').map(item => item.trim()), category: opts.getString('category') ?? undefined,
+            request_id: command.id,
+          });
+          return ['作業 #' + created.work.id + ' を開始しました', ...created.warnings.map(item =>
+            '注意 · 作業 #' + item.work_id + ' と ' + item.reasons.join('・') + ' が重複しています'), created.overlap_limit].join('\n');
+        }
+        const input = { work_id: id(), summary: opts.getString('summary', true), request_id: command.id };
+        const changed = sub === 'review'
+          ? await this.work.report(actor, 'review', { ...input, pr_url: opts.getString('pr') ?? undefined })
+          : await this.work.report(actor, sub === 'progress' ? 'progress' : sub === 'block' ? 'block' : sub === 'pause' ? 'pause' : 'finish', input);
+        return '作業 #' + changed.id + ' · ' + stateLabel[changed.status] + ' · ' + md(changed.summary ?? '');
+      }
+      case 'handoff':
+        if (sub === 'list') return melo.listHandoffs(actor, (await project()).id, 10, page)
+          .map(item => '#' + String(item.id) + ' · ' + md(item.summary, 180) + ' · ' + this.format(String(item.created_at))).join('\n');
+        return this.handoffText(await this.work.handoff(actor, id()));
+      default: throw new UserError('melo のコマンドを確認してください');
+    }
+  }
+
+  private queryText(result: { source: string; fetched_at: string | null; error?: string }, lines: string[], page?: number) {
+    const heading = result.source === 'github' ? 'GitHub 最新取得' : result.source === 'cache' ? '保存済みスナップショット' : '取得できません';
+    return [heading + ' · ' + this.format(result.fetched_at), result.error, ...(lines.length ? lines : ['このページに該当する項目がありません']),
+      page ? 'ページ ' + page : ''].filter(Boolean).join('\n');
+  }
+
+  private handoffText(data: Handoff) {
+    const fields = [['概要', data.summary], ...handoffFields.map(([key, label]) => [label, data[key]]),
+      ['次に着手する内容', data.next]];
+    return ['引き継ぎ #' + data.id + ' · 作業 #' + data.work_id + ' · ' + this.format(data.created_at),
+      data.issue ? 'Issue #' + data.issue : '', data.branch && 'ブランチ ' + md(data.branch),
+      data.commit && 'コミット ' + data.commit, data.pr_url && '<' + data.pr_url + '>',
+      ...fields.map(([label, body]) => label + '\n' + md(body ?? '', 2400))].filter(Boolean).join('\n\n');
+  }
+}

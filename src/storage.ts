@@ -1,0 +1,211 @@
+import { DatabaseSync } from 'node:sqlite';
+import { mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { repoKey } from './config.js';
+import type { Config, NotificationKind } from './config.js';
+import { hash } from './model.js';
+import type { Notice } from './model.js';
+
+const migrations = [
+  `
+  CREATE TABLE people (id TEXT PRIMARY KEY, github_login TEXT NOT NULL, admin INTEGER NOT NULL);
+  CREATE TABLE projects (
+    id TEXT PRIMARY KEY, repo_key TEXT NOT NULL UNIQUE, enabled INTEGER NOT NULL, config TEXT NOT NULL
+  );
+  CREATE TABLE memberships (
+    project_id TEXT REFERENCES projects(id), actor_id TEXT REFERENCES people(id),
+    PRIMARY KEY (project_id, actor_id)
+  ) WITHOUT ROWID;
+  CREATE TABLE work (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, project_id TEXT NOT NULL REFERENCES projects(id),
+    actor_id TEXT NOT NULL REFERENCES people(id), title TEXT NOT NULL, agent TEXT NOT NULL,
+    issue INTEGER, branch TEXT, scope TEXT NOT NULL, status TEXT NOT NULL
+      CHECK(status IN ('active','blocked','review_requested','paused','finished')),
+    started_at TEXT NOT NULL, updated_at TEXT NOT NULL, summary TEXT,
+    category TEXT, completed TEXT, remaining TEXT, pr_url TEXT
+  );
+  CREATE INDEX work_project_status ON work(project_id, status, id);
+  CREATE TABLE handoffs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, work_id INTEGER NOT NULL REFERENCES work(id),
+    author_id TEXT NOT NULL REFERENCES people(id), data TEXT NOT NULL, created_at TEXT NOT NULL
+  );
+  CREATE INDEX handoffs_work ON handoffs(work_id, id);
+  CREATE TABLE audit (
+    id INTEGER PRIMARY KEY, actor_id TEXT NOT NULL REFERENCES people(id),
+    project_id TEXT NOT NULL REFERENCES projects(id), action TEXT NOT NULL,
+    object_id INTEGER NOT NULL, created_at TEXT NOT NULL
+  );
+  CREATE INDEX audit_retention ON audit(created_at);
+  CREATE TABLE requests (
+    actor_id TEXT REFERENCES people(id), request_id TEXT, project_id TEXT NOT NULL REFERENCES projects(id),
+    fingerprint TEXT NOT NULL, result TEXT NOT NULL, created_at TEXT NOT NULL,
+    PRIMARY KEY (actor_id, request_id)
+  ) WITHOUT ROWID;
+  CREATE TABLE sync (
+    project_id TEXT PRIMARY KEY REFERENCES projects(id), cursor TEXT, baseline_at TEXT, synced_at TEXT,
+    error TEXT, failures INTEGER NOT NULL DEFAULT 0, next_at TEXT
+  );
+  CREATE TABLE snapshots (
+    project_id TEXT REFERENCES projects(id), kind TEXT, item_id TEXT,
+    state TEXT NOT NULL, updated_at TEXT NOT NULL, data TEXT NOT NULL,
+    PRIMARY KEY (project_id, kind, item_id)
+  ) WITHOUT ROWID;
+  CREATE INDEX snapshot_state ON snapshots(project_id, kind, state, updated_at);
+  CREATE TABLE outbox (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, event_key TEXT NOT NULL UNIQUE,
+    project_id TEXT NOT NULL REFERENCES projects(id), route TEXT NOT NULL, group_key TEXT,
+    notices TEXT NOT NULL, created_at TEXT NOT NULL, due_at TEXT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0, sent_at TEXT
+  );
+  CREATE INDEX outbox_due ON outbox(sent_at, due_at);
+  CREATE TABLE observed_events (
+    project_id TEXT REFERENCES projects(id), event_key TEXT, created_at TEXT NOT NULL,
+    PRIMARY KEY (project_id, event_key)
+  ) WITHOUT ROWID;
+  CREATE TABLE settings (name TEXT PRIMARY KEY, data TEXT NOT NULL);
+  `,
+];
+
+export type SyncState = {
+  cursor: string | null; baseline_at: string | null; synced_at: string | null; error: string | null; failures: number; next_at: string | null;
+};
+export type Route = 'ai' | NotificationKind;
+export type OutboxRow = {
+  id: number; event_key: string; project_id: string; route: Route; notices: Notice[];
+  created_at: string; due_at: string; attempts: number; sent_at: string | null;
+};
+
+export class Store {
+  readonly db: DatabaseSync;
+
+  constructor(path: string) {
+    if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+    this.db = new DatabaseSync(path, { timeout: 5000, enableForeignKeyConstraints: true });
+    try {
+      this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;');
+      this.transaction(() => {
+        const version = Number(this.db.prepare('PRAGMA user_version').get()?.user_version);
+        if (version > migrations.length) throw new Error('SQLite のスキーマがこの melo より新しいです');
+        for (const [i, sql] of migrations.entries()) {
+          if (i < version) continue;
+          this.db.exec(sql);
+          this.db.exec('PRAGMA user_version = ' + (i + 1));
+        }
+      });
+    } catch (error) {
+      this.db.close();
+      throw error;
+    }
+  }
+
+  transaction<T>(body: () => T): T {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const result = body();
+      this.db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  configure(config: Config) {
+    this.transaction(() => {
+      this.db.exec('UPDATE projects SET enabled=0; UPDATE people SET admin=0; DELETE FROM memberships;');
+      for (const person of config.people) {
+        this.db.prepare(`INSERT INTO people VALUES (?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET github_login=excluded.github_login, admin=excluded.admin`)
+          .run(person.discordId, person.githubLogin, Number(person.admin));
+      }
+      for (const project of config.projects) {
+        const existing = this.db.prepare('SELECT repo_key FROM projects WHERE id=?').get(project.id);
+        if (existing && existing.repo_key !== repoKey(project)) throw new Error('保存済みプロジェクトのリポジトリ ID は変更できません');
+        this.db.prepare(`INSERT INTO projects VALUES (?, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET enabled=excluded.enabled, config=excluded.config`)
+          .run(project.id, repoKey(project), Number(project.enabled), JSON.stringify(project));
+        for (const id of project.members) this.db.prepare('INSERT INTO memberships VALUES (?, ?)').run(project.id, id);
+      }
+    });
+  }
+
+  getSync(id: string): SyncState {
+    return this.db.prepare('SELECT cursor,baseline_at,synced_at,error,failures,next_at FROM sync WHERE project_id=?').get(id) as SyncState | undefined
+      ?? { cursor: null, baseline_at: null, synced_at: null, error: null, failures: 0, next_at: null };
+  }
+
+  saveSync(id: string, state: SyncState) {
+    this.db.prepare(`INSERT INTO sync VALUES (?,?,?,?,?,?,?) ON CONFLICT(project_id) DO UPDATE SET
+      cursor=excluded.cursor,baseline_at=excluded.baseline_at,synced_at=excluded.synced_at,error=excluded.error,
+      failures=excluded.failures,next_at=excluded.next_at`)
+      .run(id, state.cursor, state.baseline_at, state.synced_at, state.error, state.failures, state.next_at);
+  }
+
+  putSnapshot<T>(project: string, kind: string, item: string, state: string, updated: string, data: T) {
+    this.db.prepare(`INSERT INTO snapshots VALUES (?,?,?,?,?,?) ON CONFLICT(project_id,kind,item_id)
+      DO UPDATE SET state=excluded.state,updated_at=excluded.updated_at,data=excluded.data`)
+      .run(project, kind, item, state, updated, JSON.stringify(data));
+  }
+
+  snapshot<T>(project: string, kind: string, item: string): T | undefined {
+    const row = this.db.prepare('SELECT data FROM snapshots WHERE project_id=? AND kind=? AND item_id=?').get(project, kind, item);
+    return row && JSON.parse(String(row.data)) as T;
+  }
+
+  snapshots<T>(project: string, kind: string, state?: string): T[] {
+    const query = 'SELECT data FROM snapshots WHERE project_id=? AND kind=?';
+    const sort = ' ORDER BY updated_at DESC, item_id DESC';
+    const rows = state
+      ? this.db.prepare(query + ' AND state=?' + sort).all(project, kind, state)
+      : this.db.prepare(query + sort).all(project, kind);
+    return rows.map(row => JSON.parse(String(row.data)) as T);
+  }
+
+  enqueue(projectId: string, route: Route, eventKey: string, notice: Notice, now: string, group?: string) {
+    const key = hash(projectId + '/' + eventKey);
+    const inserted = this.db.prepare('INSERT OR IGNORE INTO observed_events VALUES (?,?,?)').run(projectId, key, now);
+    if (!inserted.changes) return;
+    if (group) {
+      const pending = this.db.prepare(`SELECT id,notices FROM outbox WHERE project_id=? AND group_key=?
+        AND sent_at IS NULL AND attempts=0 AND due_at>? ORDER BY id DESC LIMIT 1`).get(projectId, group, now);
+      if (pending) {
+        const notices = JSON.parse(String(pending.notices)) as Notice[];
+        if (group.startsWith('progress:')) notices[0] = notice;
+        else notices.push(notice);
+        this.db.prepare('UPDATE outbox SET notices=? WHERE id=?').run(JSON.stringify(notices), Number(pending.id));
+        return;
+      }
+    }
+    const due = group ? new Date(Date.parse(now) + 45_000).toISOString() : now;
+    this.db.prepare(`INSERT INTO outbox(event_key,project_id,route,group_key,notices,created_at,due_at)
+      VALUES (?,?,?,?,?,?,?)`).run(key, projectId, route, group ?? null, JSON.stringify([notice]), now, due);
+  }
+
+  due(now: string, limit: number): OutboxRow[] {
+    const rows = this.db.prepare('SELECT * FROM outbox WHERE sent_at IS NULL AND due_at<=? ORDER BY due_at,id LIMIT ?').all(now, limit);
+    return rows.map(row => ({ ...row, notices: JSON.parse(String(row.notices)) }) as OutboxRow);
+  }
+
+  pending(): number {
+    return Number(this.db.prepare('SELECT count(*) AS count FROM outbox WHERE sent_at IS NULL').get()?.count);
+  }
+
+  getSetting<T>(name: string): T | undefined {
+    const row = this.db.prepare('SELECT data FROM settings WHERE name=?').get(name);
+    return row && JSON.parse(String(row.data)) as T;
+  }
+
+  setSetting(name: string, value: unknown) {
+    this.db.prepare('INSERT INTO settings VALUES (?,?) ON CONFLICT(name) DO UPDATE SET data=excluded.data').run(name, JSON.stringify(value));
+  }
+
+  prune(now: string, days: number) {
+    const before = new Date(Date.parse(now) - days * 86_400_000).toISOString();
+    this.transaction(() => {
+      for (const table of ['audit', 'requests', 'outbox', 'observed_events']) {
+        this.db.prepare('DELETE FROM ' + table + ' WHERE created_at<?').run(before);
+      }
+      this.db.prepare("DELETE FROM snapshots WHERE state NOT IN ('open','in_progress','queued') AND updated_at<?").run(before);
+    });
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "guildId": "100000000000000001",
+  "commandChannelIds": ["200000000000000001"],
+  "dashboardChannelId": "200000000000000002",
+  "aiLogChannelId": "200000000000000003",
+  "trustedDiscordAdminRoleIds": [],
+  "timeZone": "Asia/Tokyo",
+  "pollSeconds": 180,
+  "retentionDays": 90,
+  "people": [
+    { "discordId": "300000000000000001", "githubLogin": "example-owner", "admin": true },
+    { "discordId": "300000000000000002", "githubLogin": "example-collaborator" }
+  ],
+  "projects": [
+    {
+      "id": "desktop-extension",
+      "name": "DesktopExtension",
+      "owner": "tstyr",
+      "repo": "DesktopExtension",
+      "enabled": true,
+      "members": ["300000000000000001", "300000000000000002"],
+      "githubChannelId": "200000000000000004",
+      "notifications": ["issue", "pr", "review", "ci", "release"]
+    },
+    {
+      "id": "melomelo",
+      "name": "Melomelo",
+      "owner": "tstyr",
+      "repo": "melomelo",
+      "enabled": true,
+      "members": ["300000000000000001", "300000000000000002"],
+      "githubChannelId": "200000000000000005",
+      "notifications": ["issue", "pr", "review", "ci", "release"]
+    }
+  ]
+}
