@@ -26,6 +26,8 @@ const project = z.strictObject({
   members: z.array(snowflake).min(1).max(20),
   githubChannelId: snowflake,
   aiLogChannelId: snowflake.optional(),
+  notifyUpdates: z.boolean().default(false),
+  notifySuccessfulRuns: z.boolean().default(false),
   notifications: z.array(z.enum(notifications)).default([...notifications]),
 });
 export type Project = z.infer<typeof project>;

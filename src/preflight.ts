@@ -1,7 +1,7 @@
 import { ChannelType, DiscordAPIError, PermissionFlagsBits, REST, Routes } from 'discord.js';
 import type { APIGuild, APIGuildMember, APIGuildTextChannel, APIRole, APIUser } from 'discord.js';
 import { allowsBotAdministrator, configFromFile, environment, readCredential, repoKey } from './config.js';
-import { DeliveryError, destinationAudience } from './delivery.js';
+import { DeliveryError, channelPermissions, destinationAudience, notificationPermissions } from './delivery.js';
 import { GitHub, githubError } from './github.js';
 
 async function preflight() {
@@ -67,9 +67,17 @@ async function preflight() {
           check(key, false, 'Guild またはテキストチャンネルの ID を確認してください');
           continue;
         }
-        if (config.commandChannelIds.includes(id)) { check(key, true); continue; }
         const overwrites = channel.permission_overwrites ?? [];
         const view = PermissionFlagsBits.ViewChannel;
+        const available = channelPermissions(guild.id, user.id, member.roles, roles, overwrites);
+        if (config.commandChannelIds.includes(id)) {
+          check(key, available.has(view), available.has(view) ? undefined : 'melo に操作チャンネルの閲覧権限を付与してください');
+          continue;
+        }
+        if (!available.has(notificationPermissions)) {
+          check(key, false, 'melo に閲覧・投稿・埋め込み・履歴の権限を付与してください');
+          continue;
+        }
         const everyone = overwrites.find(entry => entry.id === guild.id && entry.type === 0);
         const audience = destinationAudience({
           ownerId: guild.owner_id,
