@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-alpha.5 · Unreleased
 
 - GitHub issue, pull request, review, comment, changed file and commit details over MCP, with explicit freshness fields.
 - Conditional GitHub requests, quota reporting, one retry for transient errors and Link-based pagination.
@@ -17,6 +17,7 @@
 - Upgrade rehearsal and activation for any schema change, checked row by row. `melo-activate-schema-3.sh` is now `melo-activate-upgrade.sh`.
 - `admin.js health` with a heartbeat, an optional timer that restarts a hanging service, and `npm run benchmark`.
 - Security review: link text in Discord notices, more credential formats, IPv6 server names, private requests in handoff drafts, outdated handovers, connections per person, and links or network paths in repositories. See `docs/security-audit.md`.
+- A list of every MCP tool in `docs/mcp-tools.md`, compared with the server by a test. The server now reports 0.1.0-alpha.5.
 - The MCP bridge exits when melo closes the connection. It could previously hang on Windows after a rejected credential.
 
 ## 0.1.0-alpha.4 · Candidate

@@ -28,6 +28,7 @@
 | 6 | `feature/connect-dashboard` | Phase 5。melo Connect のチームの状況、作業の共有、更新の確認、再現可能な ZIP | 実装・テスト済み。実際の画面を SSH 経由で確認。署名なし、未公開 |
 | 7 | `feature/operations-tooling` | Phase 6。移行の予行と切り替え、稼働確認、計測 | 実装・テスト済み。systemd 実機は未検証 |
 | 8 | `fix/security-audit` | Phase 7。セキュリティ監査と8件の修正 | 実装・テスト済み。外部監査ではない |
+| 9 | `docs/align-with-implementation` | Phase 8・10。全体の回帰テスト、文書と版表記の整合 | 完了 |
 
 ## 検証の記録
 

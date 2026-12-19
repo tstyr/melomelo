@@ -59,6 +59,10 @@ claude mcp list
 
 一覧に melo が表示されたら、各クライアントで `list_projects` を呼びます。許可済みの検証プロジェクトで片方が `start_work` と `save_handoff` を実行し、もう片方が `get_handoff` で同じ記録を参照します。書き込みでは再送用の `request_id` を指定します。ネットワーク経路が未整備の場合はローカル試験を利用できます。Codex Cloud は Linux 側への既存経路と資格情報を共有しないため、この構成での接続は対象外です。
 
+## ツール
+
+全ツールの入力と内容は [MCP ツールの一覧](mcp-tools.md) にあります。
+
 ## エラーと互換性
 
 失敗した呼び出しは `isError: true` と、`structuredContent.error` に `code`、`message`、`retryable` を返します。入力エラーでは `fields` に項目名と理由が入り、入力値は含みません。`content` のテキストにも同じメッセージが入ります。

@@ -134,7 +134,7 @@ export class GitHub {
   constructor(auth: string, fetcher: typeof fetch = fetch, shutdown?: AbortSignal, private readonly time = Date.now) {
     this.cache = new ConditionalFetch(fetcher, time);
     this.api = new Octokit({
-      auth, userAgent: 'melomelo/0.1.0-alpha.4',
+      auth, userAgent: 'melomelo/0.1.0-alpha.5',
       log: { debug() {}, info() {}, warn() {}, error() {} },
       request: {
         headers: { 'x-github-api-version': '2022-11-28' },

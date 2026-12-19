@@ -22,7 +22,7 @@ import { Sessions, getSessionInput, listSessionsInput, syncSessionInput } from '
 import { progressInput, reportInput, reviewInput, saveHandoffInput, startInput } from './service.js';
 import { schemaVersion } from './storage.js';
 
-export const version = '0.1.0-alpha.4';
+export const version = '0.1.0-alpha.5';
 /** Optional abilities a client can check before using newer tools against an older server. */
 export const features = ['structured_errors', 'github_details', 'github_conditional_requests', 'github_webhook', 'sessions', 'memory_ranking', 'memory_verification',
   'conflicts', 'tasks', 'handoff_drafts', 'activity'] as const;

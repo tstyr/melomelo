@@ -1,6 +1,21 @@
 # melo の受け入れ手順
 
-現在の実測と未検証項目は [alpha.3 検証記録](alpha3-verification.md) を参照してください。テスト用 Issue・PR、Discord チャンネル、作業メモリの検証範囲を担当者と合意してから本番試験を始めます。
+最新の実測と未検証の項目は [開発状況](development-status.md)、過去の記録は [alpha.3 検証記録](alpha3-verification.md) と [alpha.4 の受け入れ](alpha4-acceptance.md) を参照してください。
+
+## 自動テスト
+
+| 対象 | コマンド | 確認する内容 |
+| --- | --- | --- |
+| サーバー | `npm test` | 権限、SQLite、移行、MCP の実通信、GitHub と Discord の代役、再送、同時更新、通信の失敗、文書との一致 |
+| Windows 側 | `npm run build` の後に `dotnet run --project connect/Melo.Connect.Tests` | フック、Git の読み取り、エージェント、画面のデータ、更新の確認 |
+| SSH | `Melo.Connect.Tests --ssh-fixture` | ホスト鍵の不一致、未登録の鍵、別プロジェクトの拒否。隔離した SSH サーバーが必要 |
+| 応答時間 | `npm run benchmark` | 生成したデータでの検索、競合検出、起動 |
+
+GitHub と Discord は代役です。本物の資格情報での確認は、次の受け入れ手順で行います。
+
+## 受け入れ
+
+テスト用 Issue・PR、Discord チャンネル、作業メモリの検証範囲を担当者と合意してから本番試験を始めます。
 
 | ケース | 手順と合格条件 |
 | --- | --- |
