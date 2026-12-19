@@ -20,17 +20,19 @@
 
 ## ブランチ
 
-| 順序 | ブランチ | 内容 | 状態 |
-| --- | --- | --- | --- |
-| 1 | `fix/mcp-bridge-exit` | 資格情報を拒否されたブリッジが終了しない不具合 | 実装・テスト済み |
-| 2 | `feature/github-context` | Phase 1。GitHub の詳細、条件付きリクエスト、Webhook、構造化エラー | 実装・テスト済み |
-| 3 | `feature/session-management` | Phase 2。セッション共有、ローカルエージェント、フック | 実装・テスト済み。実クライアントからのフック起動は未検証 |
-| 4 | `feature/smart-memory` | Phase 3。関連度順の共有メモリ、確度、任意の意味検索 | 実装・テスト済み。意味検索は代役のサーバーだけで確認 |
-| 5 | `feature/collaboration` | Phase 4。競合検出、タスク、依頼、引き継ぎ候補 | 実装・テスト済み |
-| 6 | `feature/connect-dashboard` | Phase 5。melo Connect のチームの状況、作業の共有、更新の確認、再現可能な ZIP | 実装・テスト済み。実際の画面を SSH 経由で確認。署名なし、未公開 |
-| 7 | `feature/operations-tooling` | Phase 6。移行の予行と切り替え、稼働確認、計測 | 実装・テスト済み。systemd 実機は未検証 |
-| 8 | `fix/security-audit` | Phase 7。セキュリティ監査と8件の修正 | 実装・テスト済み。外部監査ではない |
-| 9 | `docs/align-with-implementation` | Phase 8・10。全体の回帰テスト、文書と版表記の整合 | 完了 |
+9本の PR は 2026-12-20 に作成し、どれも未マージです。GitHub の画面には「All checks have passed」と出ますが、`verify` はスキップ、CodeRabbit は比較先が既定ブランチでないためレビューを省略した状態です。テストの合格を示すものではありません。
+
+| 順序 | PR | ブランチ | 内容 | 状態 |
+| --- | --- | --- | --- | --- |
+| 1 | [#8](https://github.com/tstyr/melomelo/pull/8) | `fix/mcp-bridge-exit` | 資格情報を拒否されたブリッジが終了しない不具合 | 実装・テスト済み |
+| 2 | [#9](https://github.com/tstyr/melomelo/pull/9) | `feature/github-context` | Phase 1。GitHub の詳細、条件付きリクエスト、Webhook、構造化エラー | 実装・テスト済み |
+| 3 | [#10](https://github.com/tstyr/melomelo/pull/10) | `feature/session-management` | Phase 2。セッション共有、ローカルエージェント、フック | 実装・テスト済み。実クライアントからのフック起動は未検証 |
+| 4 | [#11](https://github.com/tstyr/melomelo/pull/11) | `feature/smart-memory` | Phase 3。関連度順の共有メモリ、確度、任意の意味検索 | 実装・テスト済み。意味検索は代役のサーバーだけで確認 |
+| 5 | [#12](https://github.com/tstyr/melomelo/pull/12) | `feature/collaboration` | Phase 4。競合検出、タスク、依頼、引き継ぎ候補 | 実装・テスト済み |
+| 6 | [#13](https://github.com/tstyr/melomelo/pull/13) | `feature/connect-dashboard` | Phase 5。melo Connect のチームの状況、作業の共有、更新の確認、再現可能な ZIP | 実装・テスト済み。実際の画面を SSH 経由で確認。署名なし、未公開 |
+| 7 | [#14](https://github.com/tstyr/melomelo/pull/14) | `feature/operations-tooling` | Phase 6。移行の予行と切り替え、稼働確認、計測 | 実装・テスト済み。systemd 実機は未検証 |
+| 8 | [#15](https://github.com/tstyr/melomelo/pull/15) | `fix/security-audit` | Phase 7。セキュリティ監査と8件の修正 | 実装・テスト済み。外部監査ではない |
+| 9 | [#16](https://github.com/tstyr/melomelo/pull/16) | `docs/align-with-implementation` | Phase 8・10。全体の回帰テスト、文書と版表記の整合 | 完了 |
 
 ## 検証の記録
 
