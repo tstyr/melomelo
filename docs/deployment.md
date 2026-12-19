@@ -66,7 +66,7 @@ systemctl --version
 - 無効化は `enabled` を `false` に変更して反映します。そのプロジェクトの履歴は SQLite に保持されます。設定と既存プロジェクト ID のリポジトリ対応を維持してください。
 - 一時停止は `sudo systemctl stop melo.service`、再開は `sudo systemctl start melo.service` です。`journalctl -u melo.service` と Discord の `/status` で状態を確認します。
 - 新版は別ディレクトリでビルド・テストし、`/opt/melo/releases/RELEASE` に root 所有で配置します。`sudo bash deploy/melo-update.sh /usr/bin/node /opt/melo/releases/RELEASE` は新版で preflight を通し、現在の SQLite をバックアップしてからリンクを切り替えます。MCP ソケットと新プロセスの Discord コマンド登録を確認できない場合は旧版のリンクへ戻します。運用チェックではあらためて GitHub 同期と MCP の取得を確認します。
-- alpha.1 からの起動時に SQLite は自動でスキーマ2に移行します。alpha.2 と alpha.3 は同じスキーマを使うため、通常のリンク切り戻しに DB の入れ替えは必要ありません。alpha.1 へ戻す場合は現時点の DB を退避し、alpha.1 用のバックアップを使います。スキーマ2を開いた旧版は安全のため起動を停止します。
+- alpha.1 からの起動時に SQLite は自動でスキーマ2に移行します。alpha.2 と alpha.3 は同じスキーマを使うため、通常のリンク切り戻しに DB の入れ替えは必要ありません。alpha.1 へ戻す場合は現時点の DB を退避し、alpha.1 用のバックアップを使います。スキーマ2を開いた旧版は安全のため起動を停止します。alpha.4 より新しい版への移行は [SQLite の移行](migration.md) を参照してください。
 - アンインストールでは `sudo systemctl disable --now melo.service` を実行します。その後 unit を取り外し、`sudo systemctl daemon-reload` を実行します。専用 SSH 鍵とアプリの資格情報を失効し、不要になったコードやアカウントは管理者が確認して整理します。SQLite やバックアップを削除する場合は別途承認を得ます。
 
 ## バックアップと復元
@@ -97,7 +97,35 @@ sudo -u melo /usr/bin/node /opt/melo/current/dist/src/admin.js integrity /var/ba
 
 設定や資格情報のバックアップは SQLite と別に保護します。SQLite は行を削除した領域を再利用します。ディスクに返す必要がある場合はバックアップ後、メンテナンス時間に DB を停止して SQLite の `VACUUM` を実行してください。
 
+## 稼働確認と自動復旧
+
+melo は1分ごとに、時刻、Discord の接続状態、メモリ使用量、各処理が最後に成功した時刻を SQLite に記録します。次のコマンドは結果を JSON で表示します。DB は読み取り専用で開きます。
+
+```sh
+sudo -u melo env MELO_DB=/var/lib/melo/melo.sqlite /usr/bin/node /opt/melo/current/dist/src/admin.js health
+```
+
+| 終了コード | `status` | 意味 |
+| --- | --- | --- |
+| 0 | `healthy` | 正常 |
+| 2 | `degraded` | `problems` に `discord`、`github`、`delivery`（1時間以上の未送信）、`disk`（空き500 MB 未満）、`schema` のいずれかがある。再起動では直らないため、原因を確認する |
+| 3 | `not_responding` | 3分以上記録がない。停止中か、処理が止まっている |
+
+クラッシュした場合は systemd が再起動します。プロセスが残ったまま応答しない場合に備え、任意でタイマーを導入できます。5分ごとに確認し、90秒の間隔をあけて2回続けて終了コード3になったときだけ melo を再起動します。手動で停止したサービスは起動しません。
+
+```sh
+sudo install -m 0755 deploy/melo-health.sh /opt/melo/bin/melo-health
+sudo install -m 0644 deploy/systemd/melo-health.service deploy/systemd/melo-health.timer /etc/systemd/system/
+sudo systemd-analyze verify /etc/systemd/system/melo-health.service /etc/systemd/system/melo-health.timer
+sudo systemctl daemon-reload
+sudo systemctl enable --now melo-health.timer
+```
+
+スクリプトの分岐は代役のコマンドで確認しました。systemd のある Linux 実機では未検証です。
+
 ## ログと負荷
+
+`npm run benchmark` は、生成したデータで検索や競合検出の応答時間を測ります。本番の DB は使いません。開発機での結果は [開発状況](development-status.md) にあります。
 
 melo の JSON ログは journald に出力されます。melo 専用の上限を設定する場合は、`melo-logging.conf` を `/etc/systemd/system/melo.service.d/logging.conf` に、`journald-melo.conf` を `/etc/systemd/journald@melo.conf.d/limits.conf` に設置します。`systemctl daemon-reload` の後で melo を再起動し、`journalctl --namespace=melo -u melo.service` で確認します。既存のホスト全体のログ設定はそのまま利用できます。
 

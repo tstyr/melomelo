@@ -63,7 +63,7 @@ export const schemaV1 = `
   ) WITHOUT ROWID;
   CREATE TABLE settings (name TEXT PRIMARY KEY, data TEXT NOT NULL);
   `;
-const migrations = [
+export const migrations = [
   schemaV1,
   `
   CREATE TABLE memory_entries (

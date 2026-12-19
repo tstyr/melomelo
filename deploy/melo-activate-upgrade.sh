@@ -3,7 +3,7 @@ set -euo pipefail
 umask 077
 
 if [[ $EUID != 0 || $# != 3 ]]; then
-  printf '%s\n' 'Usage: sudo bash deploy/melo-activate-schema-3.sh NODE CANDIDATE_RELEASE CANDIDATE_CONFIG' >&2
+  printf '%s\n' 'Usage: sudo bash deploy/melo-activate-upgrade.sh NODE CANDIDATE_RELEASE CANDIDATE_CONFIG' >&2
   exit 1
 fi
 node=$(realpath -e -- "$1")
@@ -24,16 +24,16 @@ exec 7>/run/lock/melo-update.lock 8>/run/lock/melo-users.lock 9>/run/lock/melo-t
 flock -n 7 && flock -n 8 && flock -n 9
 systemctl is-active --quiet melo.service
 "$node" "$candidate/dist/src/admin.js" check "$input"
-systemd-run --wait --pipe --collect --quiet --unit=melo-schema3-preflight \
+systemd-run --wait --pipe --collect --quiet --unit=melo-upgrade-preflight \
   -p User=melo -p Group=melo-bridge \
   -p "LoadCredential=projects.json:$input" \
   -p LoadCredential=discord.token:/etc/melo/discord.token \
   -p LoadCredential=github.token:/etc/melo/github.token \
   "$node" "$candidate/dist/src/preflight.js"
 
-keeper=$(mktemp -d /var/backups/melo/.schema3-rollback.XXXXXXXX)
-staging=$(mktemp -d /opt/melo/.schema3-switch.XXXXXXXX)
-pending_config=$(mktemp /etc/melo/.projects-schema3.XXXXXXXX)
+keeper=$(mktemp -d /var/backups/melo/.upgrade-rollback.XXXXXXXX)
+staging=$(mktemp -d /opt/melo/.upgrade-switch.XXXXXXXX)
+pending_config=$(mktemp /etc/melo/.projects-upgrade.XXXXXXXX)
 old_config=$keeper/projects.json
 old_db=$keeper/melo.sqlite
 install -m 0600 "$config" "$old_config"

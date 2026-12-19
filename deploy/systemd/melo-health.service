@@ -1,0 +1,14 @@
+[Unit]
+Description=Check the melo heartbeat and restart a service that hangs
+After=melo.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/melo/bin/melo-health /usr/bin/node /opt/melo/current/dist/src/admin.js
+TimeoutStartSec=5min
+Nice=10
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/melo

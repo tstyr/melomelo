@@ -3,6 +3,7 @@ import { linkSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { backup, DatabaseSync } from 'node:sqlite';
 import { configFromFile, environment } from './config.js';
+import { exitCodes, health } from './health.js';
 import { hash } from './model.js';
 import { Invitations } from './invitations.js';
 import { schemaVersion, Store } from './storage.js';
@@ -49,6 +50,12 @@ async function run() {
     } finally { db.close(); }
     return;
   }
+  if (action === 'health') {
+    const report = health(argument ?? dbPath);
+    console.log(JSON.stringify(report));
+    process.exitCode = exitCodes[report.status];
+    return;
+  }
   if (action === 'upgrade-mode') {
     const db = new DatabaseSync(argument ?? dbPath, { readOnly: true, timeout: 5000 });
     try {
@@ -75,6 +82,6 @@ async function run() {
 }
 
 run().catch(() => {
-  console.error('処理できませんでした。check | credential | integrity | backup | invite-plan | invite-activate の引数と権限を確認してください。');
+  console.error('処理できませんでした。check | credential | integrity | health | backup | invite-plan | invite-activate の引数と権限を確認してください。');
   process.exitCode = 1;
 });

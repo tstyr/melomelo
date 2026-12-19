@@ -77,6 +77,24 @@ function compareFile(a: SessionFile, b: SessionFile, comparable: boolean): FileC
   return result(comparable && a.ranges && b.ranges ? 'informational' : 'warning', 'same_file');
 }
 
+type Indexed = { byPath: Map<string, SessionFile>; dependencies: string[]; migrations: string[] };
+// Comparing every pair would otherwise build the same index again for each of them.
+const indexes = new WeakMap<SessionFile[], Indexed>();
+function indexed(files: SessionFile[]): Indexed {
+  let found = indexes.get(files);
+  if (!found) {
+    found = { byPath: new Map(), dependencies: [], migrations: [] };
+    for (const file of files) {
+      found.byPath.set(file.path, file);
+      const role = fileRole(file.path);
+      if (role === 'dependencies' || role === 'lock') found.dependencies.push(file.path);
+      else if (role === 'migration') found.migrations.push(file.path);
+    }
+    indexes.set(files, found);
+  }
+  return found;
+}
+
 export function compare(a: Side, b: Side): Conflict | null {
   const same = a.actor_id === b.actor_id;
   // Two clients of one developer on one branch almost always share a checkout, and then every change is the same change.
@@ -90,10 +108,10 @@ export function compare(a: Side, b: Side): Conflict | null {
   if (branch !== null) { kinds.add('branch'); raise('warning'); }
 
   const comparable = a.base !== null && a.base === b.base;
-  const others = new Map(b.files.map(file => [file.path, file]));
+  const [mine, theirs] = [indexed(a.files), indexed(b.files)];
   const files: FileConflict[] = [];
   for (const file of a.files) {
-    const other = others.get(file.path);
+    const other = theirs.byPath.get(file.path);
     if (!other) continue;
     // On a shared branch, commits that both sides have look identical on both sides.
     if (branch !== null && comparable && JSON.stringify(file) === JSON.stringify(other)) continue;
@@ -102,14 +120,12 @@ export function compare(a: Side, b: Side): Conflict | null {
     found.kinds.forEach(kind => kinds.add(kind));
     raise(found.severity);
   }
-  const roles = (side: Side, wanted: string[]) => side.files.filter(file => wanted.includes(fileRole(file.path) ?? ''));
-  for (const [kind, wanted] of [['dependencies', ['dependencies', 'lock']], ['migration', ['migration']]] as const) {
+  for (const [kind, left, right] of [['dependencies', mine.dependencies, theirs.dependencies], ['migration', mine.migrations, theirs.migrations]] as const) {
     // Separate files still meet here: two dependency updates or two new migrations have to be put in order.
-    const [left, right] = [roles(a, [...wanted]), roles(b, [...wanted])];
     if (kinds.has(kind) || !left.length || !right.length || branch !== null) continue;
     kinds.add(kind);
     raise('warning');
-    files.push(...[...new Set([...left, ...right].map(file => file.path))].slice(0, 6).map(path => ({ path, severity: 'warning' as const, kinds: [kind] })));
+    files.push(...[...new Set([...left, ...right])].slice(0, 6).map(path => ({ path, severity: 'warning' as const, kinds: [kind] })));
   }
   if (!worst) return null;
   files.sort((x, y) => level[y.severity] - level[x.severity] || x.path.localeCompare(y.path));
@@ -138,8 +154,7 @@ export class Conflicts {
   }
 
   /** Compares live sessions pair by pair. It only reports: nothing is locked, changed or reverted. */
-  find(project: Project, only: (side: Side) => boolean = () => true): Conflict[] {
-    const sides = this.sides(project);
+  find(project: Project, only: (side: Side) => boolean = () => true, sides = this.sides(project)): Conflict[] {
     const found: Conflict[] = [];
     for (let left = 0; left < sides.length; left++) for (let right = left + 1; right < sides.length; right++) {
       if (!only(sides[left]!) && !only(sides[right]!)) continue;
@@ -152,11 +167,12 @@ export class Conflicts {
   async check(actor: string, raw: unknown) {
     const input = checkConflictsInput.parse(raw);
     const project = await this.reader.require(actor, input.project_id);
-    const items = this.find(project, side => (!input.session_id || side.session_id === input.session_id) && (!input.mine || side.actor_id === actor))
+    const sides = this.sides(project);
+    const items = this.find(project, side => (!input.session_id || side.session_id === input.session_id) && (!input.mine || side.actor_id === actor), sides)
       .filter(item => level[item.severity] >= level[input.min_severity ?? 'informational']);
     const count = (value: Severity) => items.filter(item => item.severity === value).length;
     return {
-      project_id: project.id, checked_at: this.reader.melo.now(), compared_sessions: this.sides(project).length,
+      project_id: project.id, checked_at: this.reader.melo.now(), compared_sessions: sides.length,
       counts: { critical: count('critical'), warning: count('warning'), informational: count('informational') },
       items: items.slice(0, 20), more: Math.max(0, items.length - 20),
     };

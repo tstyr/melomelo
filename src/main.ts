@@ -7,6 +7,7 @@ import { DiscordUI } from './discord-ui.js';
 import { MemoryIndex } from './embedding.js';
 import { GitHub, GitHubReader } from './github.js';
 import { listenMcp, version } from './mcp.js';
+import type { Heartbeat } from './health.js';
 import { hash } from './model.js';
 import { MeloService } from './service.js';
 import { Store } from './storage.js';
@@ -53,9 +54,11 @@ async function main() {
   const stopping = () => abort.signal.aborted;
   const stop = () => abort.abort();
   const wait = async (delay: number) => { await sleep(delay, undefined, { signal: abort.signal }).catch(() => {}); };
+  const started = melo.now();
+  const loops: Record<string, string> = {};
   async function repeat(event: string, delay: number, task: () => void | Promise<void>) {
     while (!stopping()) {
-      try { await task(); }
+      try { await task(); loops[event.replace('_failed', '')] = melo.now(); }
       catch { if (!stopping()) log(event); }
       await wait(delay);
     }
@@ -141,6 +144,8 @@ async function main() {
       repeat('embedding_loop_failed', 5000, async () => {
         while (!stopping() && await melo.memoryIndex?.tick()) await wait(200);
       }),
+      repeat('heartbeat_failed', 60_000, () => store.setSetting('heartbeat', { at: melo.now(), started_at: started, version,
+        discord: registered && discord.isReady() ? 'ready' : 'connecting', memory_mb: Math.round(process.memoryUsage.rss() / 2 ** 20), loops } satisfies Heartbeat)),
       repeat('sqlite_retention_failed', 3_600_000, () => store.prune(melo.now(), config.retentionDays)),
     ]);
     const shutdown = new Promise<void>(resolve => abort.signal.addEventListener('abort', () => resolve(), { once: true }));

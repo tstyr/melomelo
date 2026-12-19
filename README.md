@@ -24,4 +24,4 @@ npm run config:check -- config/projects.example.json
 4. [共有メモリの使い方](docs/shared-memory.md)、[共同開発の運用](docs/ai-workflow.md)、[受け入れ確認](docs/testing.md) を参照してください。
 5. [Tailscale 接続と権限の確認](docs/tailscale.md)、[DesktopExtension の導入](docs/desktop-extension-integration.md)、[本番の受け入れとブランチ移行計画](docs/production-rollout.md) を参照してください。
 
-設計と既知の制約は [アーキテクチャ](docs/architecture.md)、閲覧権限と資格情報は [セキュリティ](docs/security.md)、作業状況の自動共有は [セッション共有とローカルエージェント](docs/session-agent.md)、競合の検出とタスクは [共同作業の機能](docs/collaboration.md)、起動や同期の切り分けは [トラブルシューティング](docs/troubleshooting.md) を参照してください。
+設計と既知の制約は [アーキテクチャ](docs/architecture.md)、閲覧権限と資格情報は [セキュリティ](docs/security.md)、作業状況の自動共有は [セッション共有とローカルエージェント](docs/session-agent.md)、DB の移行は [SQLite の移行](docs/migration.md)、競合の検出とタスクは [共同作業の機能](docs/collaboration.md)、起動や同期の切り分けは [トラブルシューティング](docs/troubleshooting.md) を参照してください。

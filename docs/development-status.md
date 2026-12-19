@@ -26,6 +26,7 @@
 | 4 | `feature/smart-memory` | Phase 3。関連度順の共有メモリ、確度、任意の意味検索 | 実装・テスト済み。意味検索は代役のサーバーだけで確認 |
 | 5 | `feature/collaboration` | Phase 4。競合検出、タスク、依頼、引き継ぎ候補 | 実装・テスト済み |
 | 6 | `feature/connect-dashboard` | Phase 5。melo Connect のチームの状況、作業の共有、更新の確認、再現可能な ZIP | 実装・テスト済み。実際の画面を SSH 経由で確認。署名なし、未公開 |
+| 7 | `feature/operations-tooling` | Phase 6。移行の予行と切り替え、稼働確認、計測 | 実装・テスト済み。systemd 実機は未検証 |
 
 ## 検証の記録
 
@@ -39,5 +40,8 @@
 | Phase 4 | 同上 | Node.js 57件成功 |
 | Phase 5 | Windows Server 2025、.NET SDK 10.0.405 | Node.js 58件、.NET 94項目成功。ループバックの OpenSSH 経由で実画面を確認（明暗、日英、幅600〜1280、読み込み中、到達不可、検索、フックの追加と修復）。10画面の操作対象すべてに読み上げ名あり。別の場所で作った2つの ZIP が一致 |
 | Phase 5 の計測 | 同上。自己完結の EXE | ウィンドウ表示まで初回1,359 ms、2回目以降883〜904 ms。ワーキングセット約117 MB、専有メモリ約45 MB |
+| Phase 6 | 同上、Node.js 24.13.0 | Node.js 62件成功。公開版 alpha.4 のコードで作った2,407行の DB で予行スクリプトが成功。全シェルスクリプトの構文検査に成功 |
+| Phase 6 の計測 | Core i7-6700、Windows。メモリ5,000件、60ファイルを持つセッション30件 | 検索の中央値3.3 ms（95%点31 ms）、タスク指定の共有コンテキスト57 ms、全組の競合検出17 ms（改善前55 ms）、セッション報告1.7 ms、DB を開く時間2.5 ms |
+| 常駐時のメモリ | 同上。Discord に接続しない状態 | alpha.4 系 78.2 MB、今回 79.2 MB。低スペック Linux では未計測 |
 
 未検証: Linux での実行、GitHub からの実際の Webhook 配信、本番の Discord と SSH。

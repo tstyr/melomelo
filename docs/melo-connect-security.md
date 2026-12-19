@@ -51,10 +51,10 @@ alpha.3 に戻す場合は melo を停止し、alpha.4 の DB・WAL・SHM を退
 bash deploy/melo-rehearse-upgrade.sh NODE PREVIOUS_RELEASE CANDIDATE_RELEASE VERIFIED_BACKUP
 ```
 
-スキーマ2から3へ切り替える場合は、root 所有・モード600で準備した候補設定を渡せます。候補設定で preflight を通した後に melo だけを停止し、設定と停止時点の DB バックアップを保全します。新プロセスとコマンドの準備完了を確認できなければ旧版とバックアップへ戻ります。
+切り替えでは、root 所有・モード600で準備した候補設定を渡せます。候補設定で preflight を通した後に melo だけを停止し、設定と停止時点の DB バックアップを保全します。新プロセスとコマンドの準備完了を確認できなければ旧版とバックアップへ戻ります。
 
 ```sh
-sudo bash deploy/melo-activate-schema-3.sh NODE CANDIDATE_RELEASE CANDIDATE_CONFIG
+sudo bash deploy/melo-activate-upgrade.sh NODE CANDIDATE_RELEASE CANDIDATE_CONFIG
 ```
 
 ## OSS ライセンス候補

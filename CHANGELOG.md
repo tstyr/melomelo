@@ -14,6 +14,8 @@
 - Shared tasks with dependencies, subtasks and history, stored requests between developers, handovers that need acceptance, and `draft_handoff`. SQLite schema 7.
 - melo Connect shows the team's state, sets up session sharing and checks for new releases on request. `list_activity` supplies the recent changes of a project.
 - `scripts/windows/build-connect.ps1` builds a byte-for-byte reproducible portable ZIP with SHA-256 sums. The programs are not code signed.
+- Upgrade rehearsal and activation for any schema change, checked row by row. `melo-activate-schema-3.sh` is now `melo-activate-upgrade.sh`.
+- `admin.js health` with a heartbeat, an optional timer that restarts a hanging service, and `npm run benchmark`.
 - The MCP bridge exits when melo closes the connection. It could previously hang on Windows after a rejected credential.
 
 ## 0.1.0-alpha.4 · Candidate
