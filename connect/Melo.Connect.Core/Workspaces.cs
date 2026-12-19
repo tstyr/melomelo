@@ -32,6 +32,9 @@ public sealed record Workspace(Guid Id, InvitationProfile Profile, string? Ident
 public sealed class WorkspaceStore(string root)
 {
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
+    /// <summary>One-line messages. The server treats an absent value and a null differently, so nulls are left out.</summary>
+    internal static readonly JsonSerializerOptions Wire = new(JsonSerializerDefaults.Web)
+        { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
     public string Root { get; } = Path.GetFullPath(root);
     public string Folder(Workspace workspace) => Path.Combine(Root, "profiles", workspace.Id.ToString("N"));
     public string ProfileFile(Workspace workspace) => Path.Combine(Folder(workspace), "ssh.conf");
