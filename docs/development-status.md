@@ -25,6 +25,7 @@
 | 3 | `feature/session-management` | Phase 2。セッション共有、ローカルエージェント、フック | 実装・テスト済み。実クライアントからのフック起動は未検証 |
 | 4 | `feature/smart-memory` | Phase 3。関連度順の共有メモリ、確度、任意の意味検索 | 実装・テスト済み。意味検索は代役のサーバーだけで確認 |
 | 5 | `feature/collaboration` | Phase 4。競合検出、タスク、依頼、引き継ぎ候補 | 実装・テスト済み |
+| 6 | `feature/connect-dashboard` | Phase 5。melo Connect のチームの状況、作業の共有、更新の確認、再現可能な ZIP | 実装・テスト済み。実際の画面を SSH 経由で確認。署名なし、未公開 |
 
 ## 検証の記録
 
@@ -36,5 +37,7 @@
 | Phase 2 | 同上 | Node.js 43件、.NET 75項目が成功。Windows 同梱の OpenSSH サーバーをローカルホスト限定で起動し、SSH 検査4項目と、配布形式の `melo-agent` による開始・テスト結果・終了の報告を確認 |
 | Phase 3 | 同上 | Node.js 50件成功。意味検索は分野を数値化するだけの代役サーバーで確認し、実モデルは未使用 |
 | Phase 4 | 同上 | Node.js 57件成功 |
+| Phase 5 | Windows Server 2025、.NET SDK 10.0.405 | Node.js 58件、.NET 94項目成功。ループバックの OpenSSH 経由で実画面を確認（明暗、日英、幅600〜1280、読み込み中、到達不可、検索、フックの追加と修復）。10画面の操作対象すべてに読み上げ名あり。別の場所で作った2つの ZIP が一致 |
+| Phase 5 の計測 | 同上。自己完結の EXE | ウィンドウ表示まで初回1,359 ms、2回目以降883〜904 ms。ワーキングセット約117 MB、専有メモリ約45 MB |
 
 未検証: Linux での実行、GitHub からの実際の Webhook 配信、本番の Discord と SSH。

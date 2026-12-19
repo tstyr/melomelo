@@ -16,13 +16,36 @@ Windows 11 x64 向けのポータブルなセットアップアプリです。�
 
 既に制限付き SSH アカウントがある利用者は、管理者から受け取った接続案内と既存の鍵で接続検査に進めます。
 
+## チームの状況を見る
+
+**チームの状況** は、オンラインの開発者、AI セッション、作業、タスク、変更の重なり、自分への依頼、Issue、PR、CI、引き継ぎ、最近の動きを表示します。画面は60秒ごとに更新され、`F5` でも更新できます。表示だけを行い、サーバーの情報は変更しません。サーバーの melo が古い場合、対応していない項目にはその旨を表示します。
+
+## 作業を共有する
+
+**作業の共有** でリポジトリを選び、使うクライアントの **フックを追加** を押します。送る内容と送らない内容は画面に表示されます。詳しい仕様は [セッション共有とローカルエージェント](../docs/session-agent.md) にあります。
+
+- 初期状態では何も共有しません。共有するのは追加したリポジトリだけです。
+- Codex では、フックを追加したあとに Codex で `/hooks` を開き、`melo-agent` を信頼してください。
+- Codex のフックは空白を含むパスから起動できません。ZIP は空白のないフォルダーに展開してください。
+- **共有をやめる** を押すと、共有設定とこのリポジトリに追加したフックを取り除きます。
+
+## 更新と、端末に残るデータ
+
+1. 設定の **更新を確認** で新しい版を調べ、公開ページから ZIP を取得します。
+2. `Get-FileHash` の SHA-256 が公開ページの値と一致することを確認します。EXE にはコード署名がありません。
+3. melo Connect と AI クライアントを閉じ、ZIP を展開します。
+4. 展開先のフォルダーを変えた場合は、**作業の共有** でフックに「修復が必要」と表示されます。**修復** を押してください。
+
+設定は `%LOCALAPPDATA%\melo-connect` に残るため、版を更新しても引き継がれます。接続先、専用鍵、表示設定、共有するリポジトリの一覧、変更前の設定の控えが入ります。前の版に戻す場合も同じフォルダーを使えます。アプリをやめるときは、**AI 連携** と **作業の共有** で登録とフックを解除してから、展開したフォルダーとこのフォルダーを削除してください。専用鍵も消えるため、再び参加するには管理者の承認が必要です。
+
 ## ビルドと検証
 
 Windows 11 x64、.NET 10 SDK、OpenSSH Client を使います。配布物には .NET ランタイムを同梱します。SSH と AI クライアントは Windows 上にあるものを使用します。
+`build-connect.ps1` は2つの EXE、.NET のライセンス、`BUILD.json` を ZIP にまとめ、SHA-256 を書き出します。同じコミットと同じ .NET SDK からは同じ ZIP ができるため、配布物を第三者が照合できます。
 
 ```powershell
 dotnet run --project connect/Melo.Connect.Tests
-dotnet publish connect/Melo.Connect/Melo.Connect.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -o publish/connect
+powershell -ExecutionPolicy Bypass -File scripts/windows/build-connect.ps1
 ```
 
 接続処理は `Melo.Connect.Core`、WPF は `Melo.Connect` に置いています。Linux と macOS は [既存の SSH / STDIO 手順](../docs/mcp-setup.md) を使用してください。Codex Cloud は別の実行環境とネットワークを使い、今回のローカル登録の試験には含めていません。[Codex の MCP](https://developers.openai.com/codex/mcp)

@@ -12,6 +12,8 @@
 - Optional meaning search through an embedding server on the same machine. Full text search keeps working without it.
 - Conflict detection from real Git changes (`check_conflicts`) with lines, declarations, dependencies, migrations and shared settings. Discord notices are off by default.
 - Shared tasks with dependencies, subtasks and history, stored requests between developers, handovers that need acceptance, and `draft_handoff`. SQLite schema 7.
+- melo Connect shows the team's state, sets up session sharing and checks for new releases on request. `list_activity` supplies the recent changes of a project.
+- `scripts/windows/build-connect.ps1` builds a byte-for-byte reproducible portable ZIP with SHA-256 sums. The programs are not code signed.
 - The MCP bridge exits when melo closes the connection. It could previously hang on Windows after a rejected credential.
 
 ## 0.1.0-alpha.4 · Candidate
