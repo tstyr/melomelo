@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Melo.Connect.Core;
 
@@ -24,6 +26,35 @@ try
     Check(Rejects(() => (profile with { Server = "example.org\nProxyCommand arbitrary" }).Validate(), "profile_invalid"), "reject host configuration injection");
     Check(Rejects(() => (profile with { Fingerprint = "SHA256:invalid" }).Validate(), "profile_invalid"), "require administrator fingerprint");
     Check(Rejects(() => (profile with { Port = 65536 }).Validate(), "profile_invalid"), "invalid port");
+
+    var now = DateTimeOffset.Parse("2026-12-19T00:00:00Z");
+    var invitation = new ConnectInvitation("melo-invite", 1, "100000000000000001", "100000000000000002",
+        "100000000000000003", "contributor", Guid.NewGuid(), new string('x', 43), now.AddHours(1), profile);
+    byte[] document = JsonSerializer.SerializeToUtf8Bytes(invitation, WorkspaceStore.Json);
+    var digest = Convert.ToHexString(SHA256.HashData(document)[..16]);
+    var parsed = InvitationFile.Parse(document, now);
+    Check(parsed.Verify(digest.ToLowerInvariant(), now).Profile == profile &&
+          parsed.Details.DiscordChannel == "https://discord.com/channels/100000000000000001/100000000000000002",
+        "invite packet uses an independently delivered verification code");
+    var editedDocument = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(document).Replace("Local team", "Another team"));
+    Check(Rejects(() => InvitationFile.Parse(editedDocument, now).Verify(digest, now), "invite_verification_failed"),
+        "reject modified invitation metadata");
+    Check(Rejects(() => parsed.Verify(digest, now.AddHours(1)), "invite_expired"), "reject an expired invite at confirmation");
+    Check(Rejects(() => InvitationFile.Parse(Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(document).Insert(1, "\"code\":\"duplicate\",")), now),
+        "invite_file_invalid"), "reject duplicate invitation properties");
+    Check(Rejects(() => InvitationFile.Parse(JsonSerializer.SerializeToUtf8Bytes(invitation with { RecipientDiscordId = "@everyone" }, WorkspaceStore.Json), now),
+        "invite_file_invalid"), "reject malformed recipient identities");
+    Check(!invitation.ToString().Contains(invitation.Code), "invite record cannot leak its code through ToString");
+
+    var publicMaterial = Convert.ToBase64String(Enumerable.Range(1, 32).Select(value => (byte)value).ToArray());
+    var hostFingerprint = SshSetup.Fingerprint(publicMaterial)!;
+    var knownHost = $"# ssh-keygen comment\n|1|host|hash\tssh-ed25519\t{publicMaterial} cached host label\n";
+    Check(SshSetup.FindHostPin(knownHost, hostFingerprint, "melo-fixture", out var sawKey) ==
+        $"melo-fixture ssh-ed25519 {publicMaterial}\n" && sawKey, "reuse a matching cached host key with a hashed host or comment");
+    Check(SshSetup.FindHostPin(knownHost, profile.Fingerprint, "melo-fixture", out sawKey) is null && sawKey,
+        "cached keys cannot override the expected host fingerprint");
+    Check(Rejects(() => SshSetup.FindHostPin(knownHost + $"@revoked example ssh-ed25519 {publicMaterial}\n",
+        hostFingerprint, "melo-fixture", out _), "host_key_revoked"), "an explicitly revoked host key cannot be reused");
 
     var store = new WorkspaceStore(temporary);
     var first = Workspace.Create(profile);

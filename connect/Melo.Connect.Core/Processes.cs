@@ -23,6 +23,14 @@ public sealed record ProcessResult(int ExitCode, string Output, string Error);
 
 public static class Processes
 {
+    internal static Tool? GitForWindowsKeyScanner()
+    {
+        if (!OperatingSystem.IsWindows() || Find("git") is not { } git) return null;
+        if (Path.GetDirectoryName(Path.GetDirectoryName(git.Path)) is not { } root) return null;
+        var scanner = Path.Combine(root, "usr", "bin", "ssh-keyscan.exe");
+        return File.Exists(scanner) ? new Tool(scanner, []) : null;
+    }
+
     public static Tool? Find(string name)
     {
         var directories = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator)

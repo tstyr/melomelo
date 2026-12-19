@@ -1,5 +1,7 @@
 # melo Connect
 
+初回は「チームに参加する」から `.melo-invite` を開きます。新形式の招待発行、本人確認、既存接続の再利用は [参加・管理者ガイド](../docs/melo-connect-onboarding.md) を参照してください。以下の JSON 手順は、旧 Bot や登録済みアカウントとの接続にも使えます。
+
 Windows 11 x64 向けのポータブルなセットアップアプリです。専用の SSH 鍵を管理し、melo をローカルの Codex CLI や Claude Code に登録できます。
 
 [English](README.md) · [サーバー管理者向け](../docs/melo-connect-security.md) · [トラブルシューティング](../docs/melo-connect-troubleshooting.md)

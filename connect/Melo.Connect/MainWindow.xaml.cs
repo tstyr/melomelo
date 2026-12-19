@@ -1,10 +1,12 @@
 using System.Globalization;
 using System.IO;
 using System.Text.Json;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Interop;
 using Melo.Connect.Core;
 using Microsoft.Win32;
 
@@ -29,7 +31,7 @@ public partial class MainWindow : Window
     private readonly Dictionary<AiClient, Registration> registrations = [];
     private string Preferences => Path.Combine(store.Root, "preferences.json");
 
-    public MainWindow()
+    public MainWindow(string? invitationPath = null)
     {
         InitializeComponent();
         ssh = new(store);
@@ -37,7 +39,11 @@ public partial class MainWindow : Window
         LoadPreferences();
         LoadWorkspaces();
         Theme();
+        SourceInitialized += (_, _) => UpdateTitleBar();
         Show("home");
+        DragOver += InvitationDragOver;
+        Drop += InvitationDrop;
+        if (invitationPath is not null) Loaded += (_, _) => OpenInvitation(invitationPath);
         Closing += (_, args) =>
         {
             if (!busy) return;
@@ -94,19 +100,41 @@ public partial class MainWindow : Window
         var names = new[] { "Canvas", "Sidebar", "Panel", "Field", "Line", "Ink", "Muted", "Accent", "AccentFill", "OnAccent", "Highlight", "Good" };
         for (var index = 0; index < names.Length; index++)
             Application.Current.Resources[names[index] + "Brush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(colors[index]));
+        UpdateTitleBar();
+    }
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(nint window, int attribute, ref int value, int size);
+
+    private void UpdateTitleBar()
+    {
+        var handle = new WindowInteropHelper(this).Handle;
+        if (handle == 0 || SystemParameters.HighContrast || !OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000)) return;
+        var dark = light ? 0 : 1;
+        _ = DwmSetWindowAttribute(handle, 20, ref dark, sizeof(int));
     }
 
     private void Show(string destination)
     {
+        if (destination == "home" && selected is null) destination = "welcome";
         page = destination;
+        var setup = destination is "welcome" or "join" or "existing" or "administrator";
+        Sidebar.Visibility = setup || selected is null ? Visibility.Collapsed : Visibility.Visible;
+        SidebarColumn.Width = new GridLength(Sidebar.Visibility == Visibility.Visible ? 174 : 0);
+        PageContent.MaxWidth = setup ? 600 : 760;
         Navigation.Children.Clear();
         foreach (var row in new[] {
-            ("home", "ホーム", "Home", "⌂"), ("join", "参加ウィザード", "Join workspace", "↗"),
-            ("workspaces", "ワークスペース", "Workspaces", "▥"), ("ai", "AI 連携", "AI clients", "◈"),
-            ("diagnostics", "接続診断", "Diagnostics", "◎"), ("settings", "設定", "Settings", "⚙")
+            ("home", "ホーム", "Home", "M2,8 L9,2 L16,8 L16,16 L2,16 Z"),
+            ("workspaces", "チーム", "Team", "M2,2 H8 V8 H2 Z M10,2 H16 V8 H10 Z M2,10 H8 V16 H2 Z M10,10 H16 V16 H10 Z"),
+            ("ai", "AI 連携", "AI clients", "M9,1 L17,9 L9,17 L1,9 Z M9,5 L5,9 L9,13 L13,9 Z"),
+            ("settings", "設定", "Settings", "M2,4 H16 M2,9 H16 M2,14 H16 M6,2 V6 M12,7 V11 M8,12 V16")
         })
         {
-            var button = new Button { Content = row.Item4 + "   " + T(row.Item2, row.Item3), Style = (Style)FindResource("NavButton") };
+            var label = new StackPanel { Orientation = Orientation.Horizontal };
+            label.Children.Add(new System.Windows.Shapes.Path { Data = Geometry.Parse(row.Item4), Stroke = Paint("Accent"),
+                StrokeThickness = 1.35, Width = 15, Height = 15, Stretch = Stretch.Uniform, Margin = new Thickness(0, 0, 9, 0) });
+            label.Children.Add(Text(T(row.Item2, row.Item3), 13));
+            var button = new Button { Content = label, Tag = "vector", Style = (Style)FindResource("NavButton") };
             AutomationProperties.SetName(button, T(row.Item2, row.Item3));
             if (page == row.Item1) { button.Background = Paint("Highlight"); button.Foreground = Paint("Accent"); }
             button.Click += (_, _) => Show(row.Item1);
@@ -118,7 +146,10 @@ public partial class MainWindow : Window
         SetStatus(lastCode is null ? T("準備完了", "Ready") : Describe(lastCode));
         switch (destination)
         {
-            case "join": Join(); break;
+            case "welcome": Welcome(); break;
+            case "join": JoinWizard(); break;
+            case "existing": Existing(); break;
+            case "administrator": Administrator(); break;
             case "workspaces": Workspaces(); break;
             case "ai": Ai(); break;
             case "diagnostics": Diagnostics(); break;
@@ -159,9 +190,9 @@ public partial class MainWindow : Window
 
     private void Heading(string title, string summary)
     {
-        PageContent.Children.Add(Text(title, 29));
+        PageContent.Children.Add(Text(title, 24));
         var description = Text(summary, muted: true);
-        description.Margin = new Thickness(0, 7, 0, 21);
+        description.Margin = new Thickness(0, 6, 0, 15);
         PageContent.Children.Add(description);
     }
 
@@ -170,7 +201,7 @@ public partial class MainWindow : Window
         var card = new StackPanel();
         var border = new Border {
             Background = Paint(highlight ? "Highlight" : "Panel"), BorderBrush = Paint("Line"), BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(12), Margin = new Thickness(0, 0, 0, 12), Padding = new Thickness(18, 15, 18, 15), Child = card
+            CornerRadius = new CornerRadius(9), Margin = new Thickness(0, 0, 0, 9), Padding = new Thickness(15, 12, 15, 12), Child = card
         };
         parent.Children.Add(border);
         card.Children.Add(Text(title, 17));
@@ -217,36 +248,39 @@ public partial class MainWindow : Window
     private void Home()
     {
         Heading(T("ホーム", "Home"), T("共同開発の接続をひとつの場所で管理します。", "Manage your team connections from one place."));
-        var hero = Card(PageContent, selected?.Profile.Name ?? T("共同開発をはじめる", "Join your development team"),
-            selected is null
-                ? T("管理者から受け取った接続案内で、専用の鍵を作り、Codex や Claude Code を接続できます。",
-                    "Use your administrator’s setup details to create a dedicated key and connect Codex or Claude Code.")
-                : T("接続状態を確認し、利用する AI クライアントを選択してください。",
-                    "Check this connection, then choose the AI clients you use."), true);
+        if (selected is not { } workspace) return;
+        var hero = Card(PageContent, workspace.Profile.Name,
+            T("接続ユーザー · ", "Connection account · ") + workspace.Profile.User, true);
         var actions = Actions(hero);
-        Button(actions, selected is null ? T("参加ウィザードを開く", "Start setup") : T("接続を確認", "Verify connection"),
-            () => { if (selected is null) Show("join"); else CheckConnection("home"); }, true);
-        Button(actions, T("ワークスペースを表示", "View workspaces"), () => Show("workspaces"));
+        Button(actions, T("接続を確認", "Verify connection"), () => CheckConnection("home"), true);
+        Button(actions, T("接続診断", "Connection diagnostics"), () => Show("diagnostics"));
         var cards = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2, Margin = new Thickness(0, 3, 0, 0) };
         PageContent.Children.Add(cards);
         var left = new StackPanel { Margin = new Thickness(0, 0, 7, 0) };
         var right = new StackPanel { Margin = new Thickness(7, 0, 0, 0) };
         cards.Children.Add(left); cards.Children.Add(right);
-        Card(left, T("SSH 接続", "SSH connection"), connection == null ? T("未検査", "Not checked") : Describe(connection.Code));
-        Card(right, T("登録済みワークスペース", "Saved workspaces"), workspaces.Count.ToString(CultureInfo.CurrentCulture));
+        Card(left, T("サーバー接続", "Server connection"), connection == null ? T("このセッションでは未確認", "Not checked this session") : Describe(connection.Code));
+        var registered = registrations.Where(entry => entry.Value == Registration.Registered).Select(entry => ClientName(entry.Key));
+        Card(right, T("接続先を登録済みの AI", "Registered AI clients"), registrations.Count == 0 ? T("未確認", "Not checked")
+            : registered.Any() ? string.Join(" · ", registered) : T("登録なし", "None registered"));
+        if (connection is null && workspace.Profile.Project is { } pendingProject)
+            Card(PageContent, T("案内されたプロジェクト", "Expected project"), pendingProject);
         ShowProjects(PageContent);
         if (corrupt)
             Button(PageContent, T("ワークスペース設定を復元", "Restore workspace settings"), () => Show("settings"));
     }
 
-    private void Join()
+    private void Existing()
     {
-        Heading(T("参加ウィザード", "Join workspace"),
-            T("接続先とホスト鍵指紋を管理者の案内と照合してください。", "Confirm the server details and host fingerprint with your administrator."));
+        Heading(T("既存サーバーへ接続", "Connect to an existing server"),
+            T("登録済みのアカウントに使います。接続案内は信頼できる管理者から受け取り、ホスト鍵の指紋を別経路で確認してください。",
+                "Use this for a provisioned account. Get the connection details from a trusted administrator and verify the host fingerprint separately."));
         if (corrupt) { Card(PageContent, Describe("settings_corrupt")); return; }
-        var profile = Card(PageContent, T("接続プロファイル", "Connection profile"));
+        var profile = Card(PageContent, T("管理者からの接続案内", "Connection profile from your administrator"));
+        var actions = Actions(profile);
+        var manual = Details(profile, T("詳細設定 · 接続先を手動で入力", "Advanced · Enter connection details manually"));
         var fields = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2, Margin = new Thickness(0, 1, -12, 7) };
-        profile.Children.Add(fields);
+        manual.Children.Add(fields);
         TextBox Field(string name, string? value = null) {
             var column = new StackPanel { Margin = new Thickness(0, 0, 12, 3) };
             fields.Children.Add(column);
@@ -258,7 +292,7 @@ public partial class MainWindow : Window
         var user = Field(T("専用 SSH 利用者名", "Dedicated SSH account"));
         var fingerprint = Field(T("ホスト鍵指紋（SHA256）", "Host key fingerprint (SHA256)"));
         var project = Field(T("プロジェクト ID（任意）", "Project ID (optional)"));
-        var actions = Actions(profile);
+        var profileStatus = Text(T("接続案内が未選択です", "No profile selected"), muted: true);
         Button(actions, T("接続案内 JSON を読み込む", "Load profile JSON"), () => Run(async () =>
         {
             var dialog = new OpenFileDialog { Filter = "melo profile (*.json)|*.json" };
@@ -269,37 +303,44 @@ public partial class MainWindow : Window
             name.Text = input.Name; server.Text = input.Server; port.Text = input.Port.ToString(CultureInfo.InvariantCulture);
             user.Text = input.User; fingerprint.Text = input.Fingerprint; project.Text = input.Project ?? "";
             name.Tag = input.InvitationExpiresAt;
+            profileStatus.Text = input.Name;
         }));
-        Button(actions, T("ワークスペースを追加", "Add workspace"), () => Run(() =>
+        profile.Children.Add(profileStatus);
+        var trusted = new CheckBox { Foreground = Paint("Ink"), Margin = new Thickness(0, 8, 0, 8),
+            Content = T("管理者とホスト鍵の指紋を照合しました", "I verified the host fingerprint with the administrator") };
+        profile.Children.Add(trusted);
+        Button(Actions(profile), T("接続設定を続ける", "Continue setup"), () => Run(() =>
         {
+            if (trusted.IsChecked != true) throw new SetupException("confirm_host_fingerprint");
             if (!int.TryParse(port.Text, out var number)) throw new SetupException("profile_invalid");
-            var created = Workspace.Create(new InvitationProfile(name.Text.Trim(), server.Text.Trim(), number, user.Text.Trim(),
+            var details = new InvitationProfile(name.Text.Trim(), server.Text.Trim(), number, user.Text.Trim(),
                 fingerprint.Text.Trim(), string.IsNullOrWhiteSpace(project.Text) ? null : project.Text.Trim())
-                { InvitationExpiresAt = name.Tag as DateTimeOffset? });
-            store.Save(created);
-            LoadWorkspaces(created.Id);
-            Select(created);
-            Show("workspaces");
+                { InvitationExpiresAt = name.Tag as DateTimeOffset? };
+            StartSetup(details, null);
             return Task.CompletedTask;
         }), true);
-        if (selected is not null) Button(actions, T("選択中の設定を続ける", "Continue with selected workspace"), () => Show("workspaces"));
+        SetupBack();
     }
 
     private void Workspaces()
     {
-        Heading(T("ワークスペース", "Workspaces"), T("接続先と専用の SSH 鍵はワークスペースごとに管理します。",
-            "Each workspace keeps its own server and SSH key settings."));
+        Heading(T("チーム", "Team"), T("参加しているチームを切り替えたり、新しい招待を開いたりできます。",
+            "Switch between teams or open a new invitation."));
         var controls = Actions(PageContent);
-        Button(controls, T("ワークスペースを追加", "Add workspace"), () => Show("join"), selected is null);
+        Button(controls, T("チームに参加する", "Join a team"), BeginInvitation, true);
+        Button(controls, T("既存サーバーへ接続", "Connect to an existing server"), () => Show("existing"));
+        Button(controls, T("管理者の操作", "Administrator tasks"), () => Show("administrator"));
         foreach (var item in workspaces)
         {
-            var tile = Card(PageContent, item.Profile.Name, item.Profile.User + " · " + item.Profile.Server + ":" + item.Profile.Port, item.Id == selected?.Id);
+            var tile = Card(PageContent, item.Profile.Name, item.Profile.Project ?? item.Profile.User, item.Id == selected?.Id);
             if (item.Id != selected?.Id) Button(Actions(tile), T("選択", "Select"), () => { Select(item); Show("workspaces"); });
         }
         if (selected is not { } workspace || corrupt) return;
-        var key = Card(PageContent, T("利用者専用の SSH 鍵", "Your SSH key"),
+        var key = Details(PageContent, T("接続設定の詳細", "Advanced connection settings"));
+        key.Children.Add(Text(workspace.Profile.Server + ":" + workspace.Profile.Port, muted: true));
+        key.Children.Add(Text(
             workspace.Identity is null ? T("専用鍵を作るか、既存の鍵を選んでください。", "Generate a dedicated key or select an existing one.")
-                : Path.GetFileName(workspace.Identity));
+                : Path.GetFileName(workspace.Identity), muted: true));
         var keyActions = Actions(key);
         Button(keyActions, T("専用鍵を作成", "Generate key"), () => Run(async () =>
         {
@@ -321,9 +362,10 @@ public partial class MainWindow : Window
             {
                 Clipboard.SetText(SshSetup.PublicKey(workspace)); lastCode = "copied"; return Task.CompletedTask;
             }));
-        var join = Card(PageContent, T("Discord で参加を申請", "Request access in Discord"),
+        var join = Details(PageContent, T("旧形式の招待コードで申請", "Apply with a legacy invitation code"));
+        join.Children.Add(Text(
             T("招待コードを入力して申請をコピーし、Discord の /invite request の submission に貼り付けます。承認とサーバー設定が済んだら接続を確認してください。",
-                "Copy your application and paste it into the submission field of /invite request in Discord. Verify the connection after approval and server setup."));
+                "Copy your application and paste it into the submission field of /invite request in Discord. Verify the connection after approval and server setup."), muted: true));
         var code = new PasswordBox();
         Row(join, T("招待コード", "Invitation code"), code);
         var joinActions = Actions(join);
@@ -352,6 +394,7 @@ public partial class MainWindow : Window
             tailscale = await ssh.Tailscale();
             try { await ssh.VerifyAndConfigure(workspace); connection = await ssh.Probe(workspace); }
             catch (SetupException error) { connection = new(error.Code, []); }
+            if (connection.Code == "connected") await DetectClients(workspace);
             Show(destination);
             lastCode = connection.Code;
         });
@@ -364,7 +407,7 @@ public partial class MainWindow : Window
         if (selected is not { } workspace) { Button(PageContent, T("ワークスペースを追加", "Add workspace"), () => Show("join"), true); return; }
         foreach (var client in Enum.GetValues<AiClient>())
         {
-            var label = client == AiClient.Codex ? "Codex CLI" : "Claude Code";
+            var label = ClientName(client);
             var status = registrations.TryGetValue(client, out var registered) ? RegistrationLabel(registered) : T("登録状況を確認してください", "Check registration status");
             var tile = Card(PageContent, label, status);
             var actions = Actions(tile);
@@ -403,12 +446,14 @@ public partial class MainWindow : Window
     {
         Heading(T("接続診断", "Connection diagnostics"), T("SSH の到達性、サーバー認証、MCP の権限を順番に確認します。",
             "Check SSH reachability, server identity and MCP access."));
-        Card(PageContent, "Tailscale", Describe(tailscale));
-        Card(PageContent, T("SSH と MCP", "SSH and MCP"), connection is null ? Describe("unchecked") : Describe(connection.Code));
+        Card(PageContent, T("接続の状態", "Connection status"), connection is null ? Describe("unchecked") : Describe(connection.Code));
+        var technical = Details(PageContent, T("診断の詳細", "Technical details"));
+        technical.Children.Add(Text("Tailscale · " + Describe(tailscale), muted: true));
+        technical.Children.Add(Text("SSH / MCP · " + (connection?.Code ?? "unchecked"), muted: true));
         ShowProjects(PageContent);
         var actions = Actions(PageContent);
         Button(actions, T("接続を検査", "Run connection check"), () => CheckConnection("diagnostics"), true);
-        Button(actions, T("診断ログを書き出す", "Export diagnostic log"), Export);
+        Button(Actions(technical), T("診断ログを書き出す", "Export diagnostic log"), Export);
         var git = Card(PageContent, T("Git 作者情報", "Git identity"), T("対象リポジトリを選び、設定と最新コミットの関連付けを確認します。",
             "Select a repository to inspect its configuration and latest commit attribution."));
         Button(Actions(git), T("リポジトリを診断", "Inspect repository"), () => Run(async () =>
@@ -445,6 +490,9 @@ public partial class MainWindow : Window
         var language = Card(PageContent, T("言語", "Language"), japanese ? "日本語" : "English");
         Button(Actions(language), japanese ? "Switch to English" : "日本語に変更",
             () => Run(() => { japanese = !japanese; SavePreferences(); Show("settings"); return Task.CompletedTask; }));
+        var invitations = Card(PageContent, T("招待ファイル", "Invitation files"),
+            T("Windows にこのアプリを登録して、招待ファイルをダブルクリックで開けるようにします。", "Register this app to open invitation files from Windows."));
+        Button(Actions(invitations), T("招待ファイルの関連付け", "Associate invitation files"), RegisterFileAssociation);
         var recovery = Card(PageContent, T("設定の復旧", "Configuration recovery"),
             T("直前のワークスペース設定を復元します。現在の設定の控えを保存します。",
                 "Restore the previous workspace settings and keep a copy of the current file."));
@@ -460,15 +508,18 @@ public partial class MainWindow : Window
         "connected" => T("melo に接続し、プロジェクトを取得しました。", "Connected to melo and loaded projects."),
         "project_denied" => T("melo に接続しました。対象プロジェクトの認可を管理者に確認してください。",
             "Connected to melo. Ask your administrator to verify access to the requested project."),
-        "server_unreachable" => T("SSH ポートへ到達できません。サーバー名、ポート、LAN または Tailscale を確認してください。",
-            "The SSH port is unreachable. Check the host, port and approved network route."),
+        "server_unreachable" => T("サーバーに届きません。チームで指定されたネットワークに接続し、続く場合は管理者に接続許可を確認してください。",
+            "The server is unreachable. Join the network your team uses, then ask your administrator to check access if it persists."),
         "ssh_auth_failed" => T("SSH 認証に失敗しました。専用ユーザー、鍵、管理者の承認、SSH agent を確認してください。",
             "SSH authentication failed. Check the account, key, approval and SSH agent."),
         "host_key_mismatch" => T("ホスト鍵が一致しません。管理者に指紋を再確認してください。",
             "The host key does not match. Reconfirm the expected fingerprint with your administrator."),
+        "host_key_revoked" => T("このサーバーの鍵は失効済みです。管理者に新しい接続案内を依頼してください。",
+            "This server key is revoked. Ask your administrator for an updated connection profile."),
         "melo_offline" => T("SSH の先で melo が応答しません。サービスの状態を管理者に確認してください。",
             "melo did not respond through SSH. Ask the administrator to check the service."),
-        "ssh_not_ready" => T("ポートに接続できましたが SSH ホスト鍵を取得できません。", "The port is reachable, but no SSH host key was returned."),
+        "ssh_not_ready" => T("サーバーに届きましたが、本人確認に使う鍵を取得できません。管理者に SSH の状態と接続案内を確認してください。",
+            "The server is reachable, but its identity key could not be retrieved. Ask your administrator to check SSH and the connection profile."),
         "mcp_timeout" or "mcp_protocol" => T("melo が有効な応答を返しませんでした。", "melo did not return a valid MCP response."),
         "openssh_missing" => T("Windows の OpenSSH クライアントが見つかりません。", "OpenSSH Client was not found."),
         "tailscale_missing" => T("未インストールです。既存の LAN または許可された接続経路も使用できます。",
@@ -482,6 +533,11 @@ public partial class MainWindow : Window
         "invite_format" => T("招待コードは管理者から受け取った43文字のコードを入力してください。", "Enter the 43-character invitation code from your administrator."),
         "invite_expired" => T("招待の期限が切れました。管理者に新しい招待を依頼してください。",
             "The invitation has expired. Ask your administrator for a new code."),
+        "invite_file_invalid" => T("この招待ファイルを読み込めません。管理者に新しいファイルを依頼してください。", "This invitation cannot be opened. Ask your administrator for a new file."),
+        "invite_verification_failed" => T("確認コードが一致しません。ファイルを使わず、管理者に確認してください。", "The verification code does not match. Check the file with your administrator."),
+        "confirm_host_fingerprint" => T("接続先の指紋を管理者と別経路で照合してください。", "Confirm the host fingerprint with the administrator through a separate channel."),
+        "association_exists" => T("すでに別のアプリが登録されています。Windows の『プログラムから開く』で melo Connect を選んでください。", "Another app is already assigned. Choose melo Connect in Windows Open with."),
+        "association_ready" => T("招待ファイルを開くアプリとして登録しました。", "melo Connect was registered for invitation files."),
         "profile_invalid" => T("接続案内の名前、サーバー、ポート、専用アカウント、SHA256 指紋を確認してください。",
             "Check the workspace name, server, port, account and SHA256 fingerprint."),
         "profile_unverified" => T("MCP 登録の前に、接続を検査してホスト鍵を確認してください。", "Verify the connection and host key before registering MCP."),

@@ -80,16 +80,26 @@ public sealed class SshSetup(WorkspaceStore store)
     private static bool ValidAlgorithm(string value) =>
         Regex.IsMatch(value, @"\A(?:ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(?:256|384|521))\z");
 
-    internal static string PinHostKey(string result, string fingerprint, string alias)
+    internal static string? FindHostPin(string result, string fingerprint, string alias, out bool sawKey)
     {
+        sawKey = false;
+        string? pin = null;
         foreach (var line in result.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
         {
-            var columns = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            if (line.StartsWith('#') || columns.Length != 3 || !ValidAlgorithm(columns[1])) continue;
-            if (string.Equals(Fingerprint(columns[2]), fingerprint, StringComparison.Ordinal))
-                return alias + " " + columns[1] + " " + columns[2] + "\n";
+            if (line.StartsWith('#')) continue;
+            var columns = line.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
+            var revoked = columns[0] == "@revoked";
+            if (!revoked && columns[0].StartsWith('@')) continue;
+            var algorithm = revoked ? 2 : 1;
+            if (columns.Length <= algorithm + 1 || !ValidAlgorithm(columns[algorithm])) continue;
+            var key = columns[algorithm + 1];
+            if (Fingerprint(key) is not { } observed) continue;
+            sawKey = true;
+            if (!string.Equals(observed, fingerprint, StringComparison.Ordinal)) continue;
+            if (revoked) throw new SetupException("host_key_revoked");
+            pin ??= alias + " " + columns[algorithm] + " " + key + "\n";
         }
-        throw new SetupException("host_key_mismatch");
+        return pin;
     }
 
     private static string Quoted(string path)
@@ -131,10 +141,7 @@ public sealed class SshSetup(WorkspaceStore store)
         workspace.Profile.Validate();
         PublicKey(workspace);
         await VerifyPort(workspace);
-        var scan = await Processes.Run(Require("ssh-keyscan"),
-            ["-T", "5", "-p", workspace.Profile.Port.ToString(), "-t", "ed25519,ecdsa,rsa", workspace.Profile.Server], 10);
-        if (string.IsNullOrWhiteSpace(scan.Output)) throw new SetupException("ssh_not_ready");
-        var pin = PinHostKey(scan.Output, workspace.Profile.Fingerprint, workspace.Alias);
+        var pin = await ResolveHostPin(workspace);
         await WorkspaceStore.ProtectDirectory(store.Folder(workspace));
         // A changed pin gets its own file, so an interrupted change leaves the
         // previous ssh.conf pointing at the previous verified host key.
@@ -147,6 +154,41 @@ public sealed class SshSetup(WorkspaceStore store)
         var destination = store.ProfileFile(workspace);
         if (!File.Exists(destination) || File.ReadAllText(destination) != profile)
             WorkspaceStore.AtomicWrite(destination, profile);
+    }
+
+    private async Task<string> ResolveHostPin(Workspace workspace)
+    {
+        var profile = workspace.Profile;
+        var keygen = Processes.Find("ssh-keygen");
+        var knownHosts = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".ssh", "known_hosts");
+        if (keygen is not null && File.Exists(knownHosts))
+        {
+            var host = profile.Port == 22 ? profile.Server : $"[{profile.Server}]:{profile.Port}";
+            try
+            {
+                var known = await Processes.Run(keygen, ["-F", host, "-f", knownHosts], 5);
+                if (known.ExitCode == 0 && FindHostPin(known.Output, profile.Fingerprint, workspace.Alias, out _) is { } pin)
+                    return pin;
+            }
+            catch (Exception error) when (error is IOException or TimeoutException or System.ComponentModel.Win32Exception) { }
+        }
+
+        var observed = false;
+        var primary = Processes.Find("ssh-keyscan");
+        var alternate = Processes.GitForWindowsKeyScanner();
+        if (primary is null && alternate is null) throw new SetupException("openssh_missing");
+        foreach (var scanner in new[] { primary, alternate }.OfType<Tool>().DistinctBy(tool => tool.Path, StringComparer.OrdinalIgnoreCase))
+        {
+            try
+            {
+                var scan = await Processes.Run(scanner,
+                    ["-T", "5", "-p", profile.Port.ToString(), "-t", "ed25519,ecdsa,rsa", profile.Server], 10);
+                if (FindHostPin(scan.Output, profile.Fingerprint, workspace.Alias, out var sawKey) is { } pin) return pin;
+                observed |= sawKey;
+            }
+            catch (Exception error) when (error is IOException or TimeoutException or System.ComponentModel.Win32Exception) { }
+        }
+        throw new SetupException(observed ? "host_key_mismatch" : "ssh_not_ready");
     }
 
     public static async Task VerifyPort(Workspace workspace)
