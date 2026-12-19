@@ -14,12 +14,13 @@ import { SharedMemory, archiveMemoryInput, getMemoryInput, memoryHistoryInput, r
   saveMemoryInput, searchMemoryInput, sharedContextInput } from './memory.js';
 import type { ErrorCode } from './model.js';
 import { UserError, hash, issueFilters, limit, numericId, page, prFilters } from './model.js';
+import { Sessions, getSessionInput, listSessionsInput, syncSessionInput } from './sessions.js';
 import { progressInput, reportInput, reviewInput, saveHandoffInput, startInput } from './service.js';
 import { schemaVersion } from './storage.js';
 
 export const version = '0.1.0-alpha.4';
 /** Optional abilities a client can check before using newer tools against an older server. */
-export const features = ['structured_errors', 'github_details', 'github_conditional_requests', 'github_webhook'] as const;
+export const features = ['structured_errors', 'github_details', 'github_conditional_requests', 'github_webhook', 'sessions'] as const;
 const started = new Date().toISOString();
 type ReportAction = 'progress' | 'block' | 'review' | 'pause' | 'finish';
 
@@ -120,6 +121,7 @@ export function mcpFor(actor: string, reader: GitHubReader, onFailure: () => voi
   });
   const work = new Workflows(reader);
   const memory = new SharedMemory(reader);
+  const sessions = new Sessions(reader);
   const project = (id: string) => reader.require(actor, id);
   const projectInput = z.strictObject({ project_id: projectId });
   const workInput = z.strictObject({ work_id: numericId });
@@ -180,6 +182,12 @@ export function mcpFor(actor: string, reader: GitHubReader, onFailure: () => voi
   register('pause_work', '担当作業を一時停止にする', reportInput, async input => await work.report(actor, 'pause', input), true);
   register('finish_work', '担当作業を melo 上で終了する', reportInput, async input => await work.report(actor, 'finish', input), true);
   register('save_handoff', '担当作業の構造化された引き継ぎを保存', saveHandoffInput, async input => await work.save(actor, input), true);
+  register('list_sessions', 'Codex・Claude Code のセッション一覧。state は最終通信と活動から判定し、通信断を完了と扱わない', listSessionsInput,
+    async input => await sessions.list(actor, input));
+  register('get_session', 'セッションの詳細、変更ファイル、テスト結果、状態の履歴', getSessionInput,
+    async input => await sessions.get(actor, input));
+  register('sync_session', '自分のセッションの現在の状態を記録する。通常はローカルエージェントが送信。sequence は送信ごとに増やす',
+    syncSessionInput, async input => await sessions.sync(actor, input), true);
   register('get_shared_context', '作業開始前にプロジェクトの最新共有メモリ、作業、引き継ぎを取得', sharedContextInput,
     async input => await memory.context(actor, input));
   register('search_memory', '分類とタグで絞り込める共有メモリの全文検索。既定では現在有効な版の概要を返す', searchMemoryInput,
