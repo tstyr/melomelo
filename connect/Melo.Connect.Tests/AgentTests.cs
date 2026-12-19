@@ -125,6 +125,15 @@ static class AgentTests
         File.WriteAllText(Path.Combine(worktree, ".git"), "gitdir: " + metadata.Replace('\\', '/') + "\n");
         File.WriteAllText(Path.Combine(metadata, "commondir"), "../..\n");
         check(Repositories.Find(worktree) is { } found && found.Top == worktree && found.Main == repository, "a worktree belongs to its shared repository");
+        if (OperatingSystem.IsWindows())
+        {
+            // The address belongs to a documentation range. A lookup there would take seconds and end in "found".
+            var crafted = Path.Combine(root, "crafted");
+            Directory.CreateDirectory(crafted);
+            File.WriteAllText(Path.Combine(crafted, ".git"), "gitdir: //192.0.2.1/share/repository\n");
+            var started = System.Diagnostics.Stopwatch.StartNew();
+            check(Repositories.Find(crafted) is null && started.ElapsedMilliseconds < 1000, "a crafted .git file cannot send a hook to a network share");
+        }
         check(AgentStore.SessionId("Codex", "x", "alpha") != AgentStore.SessionId("Claude Code", "x", "alpha") &&
             AgentStore.SessionId("Codex", "x", "alpha") != AgentStore.SessionId("Codex", "x", "beta"), "shared session IDs differ by client and project");
         check(Enumerable.Range(0, 200).All(index => System.Text.RegularExpressions.Regex.IsMatch(AgentStore.SessionId("Codex", index.ToString(), "alpha").ToString(),
@@ -149,6 +158,21 @@ static class AgentTests
             check(hooks.Inspect(AiClient.Claude, HookScope.Project, repository) == HookState.Installed &&
                 hooks.Inspect(AiClient.Claude, HookScope.User, repository) == HookState.Missing, "installation is reported per scope");
             check(await hooks.Remove(AiClient.Claude, HookScope.Project, repository) && !File.Exists(file), "removal deletes a file that held only melo entries");
+
+            // A link needs a right that not every Windows account has.
+            var outside = Path.Combine(root, "outside");
+            Directory.CreateDirectory(outside);
+            var linked = Path.Combine(repository, ".claude");
+            Directory.Delete(linked);
+            try { Directory.CreateSymbolicLink(linked, outside); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { Directory.CreateDirectory(linked); Console.WriteLine("SKIP links are not available"); }
+            if (new DirectoryInfo(linked).LinkTarget is not null)
+            {
+                string? stopped = null;
+                try { await hooks.Install(AiClient.Claude, HookScope.Project, repository); } catch (SetupException error) { stopped = error.Code; }
+                check(stopped == "hook_link_outside" && Directory.GetFileSystemEntries(outside).Length == 0, "a link in the repository cannot move the hooks elsewhere");
+            }
+            Directory.Delete(linked);
 
             var user = hooks.SettingsFile(AiClient.Claude, HookScope.User, null);
             Directory.CreateDirectory(Path.GetDirectoryName(user)!);

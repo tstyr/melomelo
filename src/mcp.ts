@@ -283,6 +283,7 @@ function authenticate(socket: Socket, reader: GitHubReader): Promise<string | un
 
 export async function listenMcp(path: string, reader: GitHubReader, onFailure: () => void) {
   const sockets = new Set<Socket>();
+  const open = new Map<string, number>();
   let server: Server;
   server = createServer(socket => {
     socket.on('error', () => socket.destroy());
@@ -291,7 +292,11 @@ export async function listenMcp(path: string, reader: GitHubReader, onFailure: (
     socket.once('close', () => sockets.delete(socket));
     void (async () => {
       const actor = await authenticate(socket, reader);
-      if (!actor || socket.destroyed) { socket.destroy(); return; }
+      const own = actor ? open.get(actor) ?? 0 : 0;
+      // The limit per person keeps a runaway client from locking everyone else out.
+      if (!actor || socket.destroyed || own >= 12) { socket.destroy(); return; }
+      open.set(actor, own + 1);
+      socket.once('close', () => open.set(actor, open.get(actor)! - 1));
       const mcp = mcpFor(actor, reader, onFailure);
       const transport = new StdioServerTransport(socket, socket, { maxBufferSize: 128 * 1024 });
       mcp.server.onerror = () => { onFailure(); socket.destroy(); };

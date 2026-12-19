@@ -16,6 +16,7 @@
 - `scripts/windows/build-connect.ps1` builds a byte-for-byte reproducible portable ZIP with SHA-256 sums. The programs are not code signed.
 - Upgrade rehearsal and activation for any schema change, checked row by row. `melo-activate-schema-3.sh` is now `melo-activate-upgrade.sh`.
 - `admin.js health` with a heartbeat, an optional timer that restarts a hanging service, and `npm run benchmark`.
+- Security review: link text in Discord notices, more credential formats, IPv6 server names, private requests in handoff drafts, outdated handovers, connections per person, and links or network paths in repositories. See `docs/security-audit.md`.
 - The MCP bridge exits when melo closes the connection. It could previously hang on Windows after a rejected credential.
 
 ## 0.1.0-alpha.4 · Candidate

@@ -11,7 +11,17 @@ export class UserError extends Error {
 export const hash = (text: string) => createHash('sha256').update(text).digest('hex');
 export const utc = () => new Date().toISOString();
 
-const secretPattern = /-----BEGIN [^-]*PRIVATE KEY-----|\b(?:github_pat_|gh[pousr]_|sk-(?:ant-|proj-)?|xox[baprs]-)[A-Za-z0-9_-]{12,}|(?:^|[^\w])[\w-]{20,35}\.[\w-]{5,10}\.[\w-]{20,}|(?:^|[\s,;])(?:[A-Z][A-Z0-9_]*\s*=|(?:authorization|password|secret|token|api[_ -]?key)\s*[:=])\s*\S+/im;
+const secretPattern = new RegExp([
+  /-----BEGIN [^-]*PRIVATE KEY-----/,
+  /\b(?:github_pat_|gh[pousr]_|sk-(?:ant-|proj-)?|xox[baprs]-|xapp-|glpat-|[sr]k_(?:live|test)_)[A-Za-z0-9_-]{12,}/,
+  /\b(?:npm_[A-Za-z0-9]{36}|AIza[\w-]{35}|(?:AKIA|ASIA)[A-Z0-9]{16}\b)/,
+  // Signed web tokens, incoming webhook addresses and addresses that carry a password. The lengths are bounded, so a long line stays cheap.
+  /\beyJ[\w-]{10,500}\.eyJ[\w-]{10,}/,
+  /discord(?:app)?\.com\/api\/(?:v\d{1,2}\/)?webhooks\/\d{15,20}\/[\w-]{30,}|hooks\.slack\.com\/services\/[\w\/]{20,}/,
+  /\b[a-z][a-z0-9+.-]{1,20}:\/\/[^\s\/:@]{1,100}:[^\s\/@]{1,200}@/,
+  /["'][\w-]{0,40}(?:password|passwd|secret|token|api[_ -]?key|credential)s?["']\s{0,10}[:=]\s{0,10}["'][^"'\s]{8,}["']/,
+  /(?:^|[^\w])[\w-]{20,35}\.[\w-]{5,10}\.[\w-]{20,}|(?:^|[\s,;])(?:[A-Z][A-Z0-9_]*\s*=|(?:authorization|password|secret|token|api[_ -]?key)\s*[:=])\s*\S+/,
+].map(pattern => pattern.source).join('|'), 'im');
 export const secretFree = (value: string) => !secretPattern.test(value);
 export const safeText = (max: number) => z.string().trim().min(1).max(max)
   .refine(secretFree, '秘密情報や環境変数の値を除いてください')

@@ -592,6 +592,7 @@ public partial class MainWindow : Window
         "update_unavailable" => T("公開版を確認できませんでした。時間をおいて再試行してください。", "Releases could not be checked. Try again later."),
         "agent_settings_corrupt" => T("共有の設定ファイルが壊れています。リポジトリの追加をやり直してください。", "The sharing settings file is damaged. Add the repositories again."),
         "agent_missing" => T("melo-agent.exe が見つかりません。ZIP を展開したフォルダーから起動してください。", "melo-agent.exe was not found. Start the app from the extracted ZIP folder."),
+        "hook_link_outside" => T("設定ファイルがリポジトリの外を指すリンクになっています。リンクを確認してください。", "The settings file is a link that leads outside the repository. Check the link."),
         "agent_path_spaces" => T("Codex のフックは、空白を含むフォルダーから起動できません。空白のないフォルダーに移してください。", "Codex hooks cannot start from a folder with spaces in its path. Move the app to a folder without spaces."),
         "copied" => T("クリップボードにコピーしました。", "Copied to the clipboard."),
         "git_missing" or "git_repository" => T("Git と対象リポジトリを確認してください。", "Check Git and the selected repository."),

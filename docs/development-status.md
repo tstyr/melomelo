@@ -27,6 +27,7 @@
 | 5 | `feature/collaboration` | Phase 4。競合検出、タスク、依頼、引き継ぎ候補 | 実装・テスト済み |
 | 6 | `feature/connect-dashboard` | Phase 5。melo Connect のチームの状況、作業の共有、更新の確認、再現可能な ZIP | 実装・テスト済み。実際の画面を SSH 経由で確認。署名なし、未公開 |
 | 7 | `feature/operations-tooling` | Phase 6。移行の予行と切り替え、稼働確認、計測 | 実装・テスト済み。systemd 実機は未検証 |
+| 8 | `fix/security-audit` | Phase 7。セキュリティ監査と8件の修正 | 実装・テスト済み。外部監査ではない |
 
 ## 検証の記録
 
@@ -43,5 +44,6 @@
 | Phase 6 | 同上、Node.js 24.13.0 | Node.js 62件成功。公開版 alpha.4 のコードで作った2,407行の DB で予行スクリプトが成功。全シェルスクリプトの構文検査に成功 |
 | Phase 6 の計測 | Core i7-6700、Windows。メモリ5,000件、60ファイルを持つセッション30件 | 検索の中央値3.3 ms（95%点31 ms）、タスク指定の共有コンテキスト57 ms、全組の競合検出17 ms（改善前55 ms）、セッション報告1.7 ms、DB を開く時間2.5 ms |
 | 常駐時のメモリ | 同上。Discord に接続しない状態 | alpha.4 系 78.2 MB、今回 79.2 MB。低スペック Linux では未計測 |
+| Phase 7 | 同上、.NET SDK 10.0.405 | Node.js 67件、.NET 97項目成功。新しい回帰テストが修正前のコードで失敗することを確認。[監査の記録](security-audit.md) |
 
 未検証: Linux での実行、GitHub からの実際の Webhook 配信、本番の Discord と SSH。

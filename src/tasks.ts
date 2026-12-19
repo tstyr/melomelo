@@ -240,7 +240,10 @@ export class Tasks {
       if (input.action === 'accept' && row.kind === 'handover' && row.task_id !== null) {
         const task = this.row(project, row.task_id);
         // The sender may have lost the task since. Accepting an outdated request must not take it from someone else.
-        if (closed(task.status) || !this.mayChange(row.from_id, task)) throw new UserError('タスクの担当または状態が変わっています。依頼をやり直してください', 'conflict');
+        // A creator may always change the task, so an assignee who came later has to be checked on their own.
+        const moved = task.assignee_id !== row.from_id && this.db.prepare(`SELECT 1 FROM task_events WHERE task_id=:task AND json_type(data,'$.assignee') IS NOT NULL
+          AND id>(SELECT max(id) FROM task_events WHERE task_id=:task AND kind='request' AND json_extract(data,'$.request')=:request)`).get({ task: task.id, request: row.id });
+        if (closed(task.status) || moved || !this.mayChange(row.from_id, task)) throw new UserError('タスクの担当または状態が変わっています。依頼をやり直してください', 'conflict');
         this.db.prepare('UPDATE tasks SET assignee_id=?,version=version+1,updated_at=? WHERE id=?').run(actor, time, task.id);
         this.record(task.id, actor, 'handover', { request: row.id, assignee: [task.assignee_id, actor].map(id => id ? this.melo.actorLabel(id) : null) }, time);
       }

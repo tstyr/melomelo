@@ -252,7 +252,7 @@ public sealed class SshSetup(WorkspaceStore store)
             }
 
             await Send(new { jsonrpc = "2.0", id = 1, method = "initialize",
-                @params = new { protocolVersion = "2025-11-25", capabilities = new { }, clientInfo = new { name = "melo-connect", version = "0.1.0-alpha.4" } } });
+                @params = new { protocolVersion = "2025-11-25", capabilities = new { }, clientInfo = new { name = "melo-connect", version = MeloClient.ClientVersion } } });
             var server = await Read(1);
             if (server.GetProperty("serverInfo").GetProperty("name").GetString() != "melo") throw new SetupException("mcp_protocol");
             await Send(new { jsonrpc = "2.0", method = "notifications/initialized" });

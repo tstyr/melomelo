@@ -15,7 +15,8 @@ import { UserError, stateLabel } from './model.js';
 import type { Handoff } from './model.js';
 
 export const palette = { default: 0xBFA6EB, success: 0x78C6A3, warning: 0xE9C477, failure: 0xE77F8E, progress: 0x8FA8E8 };
-export const md = (input: string, limit = 1000) => escapeMarkdown(input).slice(0, limit);
+/** escapeMarkdown keeps [text](address), which would let an outside issue title show one address and open another. */
+export const md = (input: string, limit = 1000) => escapeMarkdown(input, { heading: true }).replace(/\](?=\()/g, '\\]').slice(0, limit);
 const ephemeral = MessageFlags.Ephemeral;
 type ReplyTarget = ChatInputCommandInteraction | ModalSubmitInteraction;
 

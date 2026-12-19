@@ -27,6 +27,8 @@ try
     var profile = new InvitationProfile("Local team", "127.0.0.1", 22, "melo-example", "SHA256:" + new string('A', 43), "alpha");
     Check(profile.Validate().Port == 22, "valid profile");
     Check(Rejects(() => (profile with { Server = "example.org\nProxyCommand arbitrary" }).Validate(), "profile_invalid"), "reject host configuration injection");
+    Check(new[] { "2001:db8::1%x\n  ProxyCommand arbitrary", "fe80::1%a b", "[::1]" }.All(server => Rejects(() => (profile with { Server = server }).Validate(), "profile_invalid")) &&
+        (profile with { Server = "2001:db8::1" }).Validate().Port == 22, "an IPv6 address cannot carry configuration lines in its scope");
     Check(Rejects(() => (profile with { Fingerprint = "SHA256:invalid" }).Validate(), "profile_invalid"), "require administrator fingerprint");
     Check(Rejects(() => (profile with { Port = 65536 }).Validate(), "profile_invalid"), "invalid port");
 

@@ -62,8 +62,9 @@ export class HandoffDrafts {
     const overlaps = latest ? this.conflicts.find(project, side => ids.includes(side.session_id)).filter(item => item.severity !== 'informational') : [];
     const decisions = this.db.prepare(`SELECT e.id,r.title,r.summary FROM memory_entries AS e JOIN memory_revisions AS r ON r.memory_id=e.id AND r.revision=e.latest_revision
       WHERE e.project_id=? AND e.status='current' AND e.category='design_decision' AND r.work_id=? ORDER BY e.updated_at DESC LIMIT 5`).all(project.id, work.id);
+    // A request concerns its sender and receiver, also when somebody else drafts the handoff.
     const requests = this.db.prepare(`SELECT id,kind,body FROM collaboration_requests WHERE project_id=? AND status='pending'
-      AND task_id=(SELECT task_id FROM work WHERE id=?) LIMIT 5`).all(project.id, work.id);
+      AND task_id=(SELECT task_id FROM work WHERE id=?) AND ? IN (from_id,to_id) LIMIT 5`).all(project.id, work.id, actor);
 
     const origin: Record<string, Origin> = {};
     const pick = (name: string, kind: Origin, value: string) => { origin[name] = value ? kind : 'missing'; return value || '未記入'; };

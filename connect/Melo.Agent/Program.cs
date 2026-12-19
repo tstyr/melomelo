@@ -199,6 +199,7 @@ string Explain(string code) => code switch
     "client_corrupt" => T("設定ファイルを読み取れません。内容を変更せずに終了しました。", "The settings file could not be read. It was left unchanged."),
     "agent_path_spaces" => T("Codex のフックには空白を含まない場所が必要です。melo-agent を移してから登録してください。",
         "Codex hooks need a path without spaces. Move melo-agent and install again."),
+    "hook_link_outside" => T("設定ファイルがリポジトリの外を指すリンクです。変更せずに終了しました。", "The settings file is a link that leads outside the repository. It was left unchanged."),
     "agent_settings_corrupt" => T("共有設定を読み取れません。", "The sharing settings could not be read."),
     "unsupported" => T("サーバーの melo がセッション共有に対応していません。", "The melo server does not support session sharing."),
     "not_available" => T("プロジェクトを利用できないか、読み取り専用です。", "The project is unavailable or read-only."),

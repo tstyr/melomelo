@@ -176,14 +176,20 @@ public static class Repositories
                 var text = File.ReadAllText(marker).Trim();
                 if (!text.StartsWith("gitdir:", StringComparison.Ordinal)) return null;
                 var directory = Path.GetFullPath(text[7..].Trim(), current.FullName);
+                if (Elsewhere(directory, current)) return null;
                 var shared = Path.Combine(directory, "commondir");
                 // A submodule has no commondir and counts as a repository of its own.
                 if (!File.Exists(shared)) return (current.FullName, current.FullName);
                 var common = Path.TrimEndingDirectorySeparator(Path.GetFullPath(File.ReadAllText(shared).Trim(), directory));
+                if (Elsewhere(common, current)) return null;
                 return (current.FullName, Path.GetFileName(common) == ".git" ? Path.GetDirectoryName(common)! : common);
             }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { }
         return null;
     }
+
+    /// <summary>A crafted .git file could name a network share, and looking there would send the user's Windows sign-in to it.</summary>
+    private static bool Elsewhere(string path, DirectoryInfo from) => path.StartsWith(@"\\", StringComparison.Ordinal) &&
+        !string.Equals(Path.GetPathRoot(path), Path.GetPathRoot(from.FullName), StringComparison.OrdinalIgnoreCase);
 }

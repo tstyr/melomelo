@@ -61,7 +61,7 @@ public sealed class HookInstaller(AgentStore store, string agent, string? home =
             if (hooks[name] is not JsonArray groups) throw new SetupException("client_corrupt");
             groups.Add(new JsonObject { ["hooks"] = new JsonArray(Handler(client, name)) });
         }
-        await Write(client, file, settings);
+        await Write(client, scope, file, settings);
         return file;
     }
 
@@ -69,7 +69,7 @@ public sealed class HookInstaller(AgentStore store, string agent, string? home =
     {
         var file = SettingsFile(client, scope, repository);
         if (Read(file) is not { } settings || !RemoveOurs(settings)) return false;
-        await Write(client, file, settings);
+        await Write(client, scope, file, settings);
         return true;
     }
 
@@ -142,9 +142,18 @@ public sealed class HookInstaller(AgentStore store, string agent, string? home =
         catch (Exception error) when (error is JsonException or ArgumentException or InvalidOperationException) { throw new SetupException("client_corrupt"); }
     }
 
-    private async Task Write(AiClient client, string file, JsonObject settings)
+    private async Task Write(AiClient client, HookScope scope, string file, JsonObject settings)
     {
         var target = Target(file);
+        if (scope == HookScope.Project)
+        {
+            // A cloned repository can carry links. One that leads outside would turn this choice into a change of other settings.
+            var folder = new DirectoryInfo(Path.GetDirectoryName(file)!);
+            var root = folder.Parent!.FullName + Path.DirectorySeparatorChar;
+            var real = folder.Exists ? folder.ResolveLinkTarget(returnFinalTarget: true)?.FullName : null;
+            if (new[] { target, real }.OfType<string>().Any(path => !path.StartsWith(root, OperatingSystem.IsWindows()
+                    ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))) throw new SetupException("hook_link_outside");
+        }
         if (File.Exists(target))
         {
             await WorkspaceStore.ProtectDirectory(store.Backups);

@@ -14,7 +14,8 @@ public sealed record InvitationProfile(string Name, string Server, int Port, str
     {
         if (string.IsNullOrWhiteSpace(Name) || Name.Length > 64 || Name.Any(char.IsControl) ||
             string.IsNullOrWhiteSpace(Server) || Server.Length > 253 ||
-            !(IPAddress.TryParse(Server, out _) || Regex.IsMatch(Server, @"\A[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\z", RegexOptions.IgnoreCase)) ||
+            // .NET accepts any text after the % of an IPv6 address, including line breaks that would add lines to ssh.conf.
+            !(Regex.IsMatch(Server, @"\A[0-9a-fA-F:.]+\z") && IPAddress.TryParse(Server, out _) || Regex.IsMatch(Server, @"\A[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\z", RegexOptions.IgnoreCase)) ||
             !Regex.IsMatch(User ?? "", @"\A[a-z_][a-z0-9_-]{0,31}\z") || Port is < 1 or > 65535 ||
             !Regex.IsMatch(Fingerprint ?? "", @"\ASHA256:[a-zA-Z0-9+/]{43}\z") ||
             (Project is not null && !Regex.IsMatch(Project, @"\A[a-z0-9][a-z0-9-]{0,31}\z")))

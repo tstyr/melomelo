@@ -26,7 +26,7 @@ jobs:
       - run: npm test
       - run: npm run config:check -- config/projects.example.json
       - run: node scripts/import-memory.mjs docs/desktop-extension-memory.json
-      - run: sh -n deploy/melo-backup.sh
+      - run: for script in deploy/*.sh; do bash -n "$script"; done
       - name: Check PowerShell syntax
         shell: pwsh
         run: |
