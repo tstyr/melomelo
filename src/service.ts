@@ -52,7 +52,7 @@ export class MeloService {
 
   actor(id: string): Person {
     const actor = this.config.people.find(person => person.discordId === id);
-    if (!actor) throw new UserError('melo の利用が許可されていません');
+    if (!actor) throw new UserError('melo の利用が許可されていません', 'not_available');
     return actor;
   }
 
@@ -77,9 +77,13 @@ export class MeloService {
       (!project.invitationMembers.includes(actor) || !!this.store.invitationPermission(project.id, actor));
   }
 
+  canWrite(project: Project, actor: string) {
+    return !project.invitationMembers.includes(actor) || this.store.invitationPermission(project.id, actor) === 'contributor';
+  }
+
   project(actorId: string, id: string): Project {
     const project = this.projects(actorId).find(candidate => candidate.id === id);
-    if (!project) throw new UserError('プロジェクトを参照できません');
+    if (!project) throw new UserError('プロジェクトを参照できません', 'not_available');
     return project;
   }
 
@@ -117,15 +121,15 @@ export class MeloService {
       this.project(actorId, String(row.project_id));
       return decodeWork(row);
     }
-    throw new UserError('作業を参照または更新できません');
+    throw new UserError('作業を参照または更新できません', 'not_available');
   }
 
   change<T>(actorId: string, project: Project, action: string, input: { request_id?: string },
     apply: (time: string) => { result: T; objectId: number }) {
     this.project(actorId, project.id);
     return this.store.transaction(() => {
-      if (project.invitationMembers.includes(actorId) && this.store.invitationPermission(project.id, actorId) !== 'contributor') {
-        throw new UserError('このプロジェクトの招待権限は読み取り専用です');
+      if (!this.canWrite(project, actorId)) {
+        throw new UserError('このプロジェクトの招待権限は読み取り専用です', 'not_available');
       }
       const key = input.request_id;
       const fingerprint = key && hash(canonical({ action, input }));
@@ -133,7 +137,7 @@ export class MeloService {
         const previous = this.store.db.prepare('SELECT fingerprint,result,project_id FROM requests WHERE actor_id=? AND request_id=?').get(actorId, key);
         if (previous) {
           if (previous.fingerprint !== fingerprint || previous.project_id !== project.id) {
-            throw new UserError('同じ request_id には同じ操作と入力を使用してください');
+            throw new UserError('同じ request_id には同じ操作と入力を使用してください', 'conflict');
           }
           return JSON.parse(String(previous.result)) as T;
         }
@@ -194,7 +198,7 @@ export class MeloService {
     } as const)[action];
     return this.change(actorId, project, action, input, time => {
       const current = this.authorizedWork(actorId, input.work_id, true);
-      if (!transitions[current.status].includes(target)) throw new UserError('現在の状態からその操作は実行できません');
+      if (!transitions[current.status].includes(target)) throw new UserError('現在の状態からその操作は実行できません', 'conflict');
       const row = this.store.db.prepare(`UPDATE work SET status=?, updated_at=?, summary=?,
         completed=COALESCE(?,completed), remaining=COALESCE(?,remaining), pr_url=COALESCE(?,pr_url)
         WHERE id=? RETURNING *`).get(target, time, input.summary, details.completed ?? null, details.remaining ?? null,
@@ -250,7 +254,7 @@ export class MeloService {
   getHandoff(actorId: string, id: number): Handoff {
     const row = this.store.db.prepare(`SELECT handoffs.*,work.project_id FROM handoffs
       JOIN work ON work.id=handoffs.work_id WHERE handoffs.id=?`).get(id);
-    if (!row) throw new UserError('引き継ぎを参照できません');
+    if (!row) throw new UserError('引き継ぎを参照できません', 'not_available');
     this.project(actorId, String(row.project_id));
     const { data, ...metadata } = row;
     return { ...metadata, ...JSON.parse(String(data)) } as Handoff;

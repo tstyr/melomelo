@@ -113,6 +113,14 @@ const migrations = [
   CREATE INDEX invitations_member ON invitations(project_id,discord_id,state);
   CREATE UNIQUE INDEX invitations_active ON invitations(project_id,discord_id) WHERE state='active';
   `,
+  `
+  CREATE TABLE webhook_deliveries (
+    id TEXT PRIMARY KEY, body_hash TEXT NOT NULL UNIQUE, project_id TEXT NOT NULL REFERENCES projects(id),
+    event TEXT NOT NULL, created_at TEXT NOT NULL, handled_at TEXT
+  );
+  CREATE INDEX webhook_pending ON webhook_deliveries(project_id) WHERE handled_at IS NULL;
+  CREATE INDEX webhook_retention ON webhook_deliveries(created_at);
+  `,
 ];
 export const schemaVersion = migrations.length;
 
@@ -258,7 +266,7 @@ export class Store {
   prune(now: string, days: number) {
     const before = new Date(Date.parse(now) - days * 86_400_000).toISOString();
     this.transaction(() => {
-      for (const table of ['audit', 'requests', 'outbox', 'observed_events']) {
+      for (const table of ['audit', 'requests', 'outbox', 'observed_events', 'webhook_deliveries']) {
         this.db.prepare('DELETE FROM ' + table + ' WHERE created_at<?').run(before);
       }
       this.db.prepare("DELETE FROM snapshots WHERE state NOT IN ('open','in_progress','queued') AND updated_at<?").run(before);

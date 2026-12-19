@@ -59,4 +59,20 @@ claude mcp list
 
 一覧に melo が表示されたら、各クライアントで `list_projects` を呼びます。許可済みの検証プロジェクトで片方が `start_work` と `save_handoff` を実行し、もう片方が `get_handoff` で同じ記録を参照します。書き込みでは再送用の `request_id` を指定します。ネットワーク経路が未整備の場合はローカル試験を利用できます。Codex Cloud は Linux 側への既存経路と資格情報を共有しないため、この構成での接続は対象外です。
 
+## エラーと互換性
+
+失敗した呼び出しは `isError: true` と、`structuredContent.error` に `code`、`message`、`retryable` を返します。入力エラーでは `fields` に項目名と理由が入り、入力値は含みません。`content` のテキストにも同じメッセージが入ります。
+
+| code | 意味 |
+| --- | --- |
+| `invalid_input` | 形式、文字数、秘密情報の検査に不合格 |
+| `not_available` | 対象が存在しないか、権限がない。両者は区別しない |
+| `conflict` | 版、状態、または `request_id` が現在の記録と合わない |
+| `timeout` | 30秒以内に完了しなかった。書き込みは同じ `request_id` と入力で再送する |
+| `internal` | melo 側の処理エラー |
+
+`get_connection_status` は版、スキーマ、対応機能（`features`）、同期状態、GitHub の利用枠を返します。新しいツールを使うクライアントは `features` を確認し、ない場合は従来のツールだけを使います。既存のツール名、引数、成功時の形式は維持しています。
+
+サーバーが接続を閉じるとブリッジは標準エラーに理由を示し、終了コード 1 で終わります。クライアントが入力を閉じた場合は 0 です。
+
 クライアントの登録解除は `codex mcp remove melo` または `claude mcp remove melo --scope user` で行います。サーバー側で失効させるには `mcpTokenHash` を削除またはローテーションして melo を再起動し、該当 SSH 鍵の制限付きエントリも取り除きます。melo の再起動で既存の MCP セッションが終了します。
