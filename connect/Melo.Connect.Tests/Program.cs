@@ -21,6 +21,9 @@ var temporary = Path.Combine(Path.GetTempPath(), "melo-connect-test-" + Guid.New
 Directory.CreateDirectory(temporary);
 try
 {
+    // Without --part, everything runs. The parts share nothing, so they can also run side by side.
+    if (args is ["--part", "agent"]) { await AgentTests.Run(temporary, Check); return; }
+    if (args is ["--part", "dashboard"]) { await DashboardTests.Run(); return; }
     var profile = new InvitationProfile("Local team", "127.0.0.1", 22, "melo-example", "SHA256:" + new string('A', 43), "alpha");
     Check(profile.Validate().Port == 22, "valid profile");
     Check(Rejects(() => (profile with { Server = "example.org\nProxyCommand arbitrary" }).Validate(), "profile_invalid"), "reject host configuration injection");
@@ -90,7 +93,11 @@ try
     var offline = await version.Probe(first with { Profile = profile with { Port = unused } });
     Check(offline.Code == "server_unreachable", "unreachable server fails without registering MCP");
 
-    await AgentTests.Run(temporary, Check);
+    if (args is not ["--part", ..])
+    {
+        await AgentTests.Run(temporary, Check);
+        await DashboardTests.Run();
+    }
 
     if (args is ["--ssh-fixture", var fixturePath, var outputDirectory])
     {

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { Activity } from '../src/activity.js';
 import { Conflicts, compare, fileRole } from '../src/conflicts.js';
 import type { Side } from '../src/conflicts.js';
 import { HandoffDrafts } from '../src/handoff-draft.js';
@@ -213,6 +214,29 @@ test('引き継ぎ候補は観測と自己申告を分け、保存せず、そ�
     const blank = await app.draft(bob, { ...alpha, work_id: empty.id });
     assert.ok(blank.missing);
     assert.deepEqual(blank.missing, ['changed', 'completed', 'remaining', 'tests_reported', 'known_issues', 'next']);
+  } finally { f.store.db.close(); }
+});
+
+test('最近の動きは操作した人と対象を新しい順に返し、二者間の依頼と別プロジェクトを含めない', async () => {
+  const f = fixture();
+  try {
+    const app = new Activity(f.reader);
+    const tasks = new Tasks(f.reader);
+    const task = await tasks.create(bob, { ...alpha, title: '移行の確認' });
+    f.clock.advance(1);
+    const { work } = f.melo.start(alice, { ...alpha, title: '再接続', agent: 'Codex' });
+    f.clock.advance(1);
+    f.melo.saveHandoff(alice, { work_id: work.id, structured_handoff: handoff });
+    f.clock.advance(1);
+    await tasks.send(bob, { ...alpha, to: 'alice', kind: 'question', body: '二人だけの話', task_id: task.task_id });
+    await tasks.create(alice, { project_id: 'beta', title: '別件' });
+    await report(alice, f, { session_id: randomUUID(), branch: 'feat/a' });
+    const { items } = await app.list(bob, alpha);
+    assert.deepEqual(items.map(item => [item.developer, item.action, item.object, item.title]), [
+      ['alice', 'session-running', 'session', 'Claude Code · feat/a'], ['alice', 'handoff', 'handoff', '再接続'],
+      ['alice', 'start', 'work', '再接続'], ['bob', 'task-create', 'task', '移行の確認']]);
+    assert.equal(JSON.stringify(items).includes('二人だけ'), false);
+    await assert.rejects(app.list(bob, { project_id: 'beta' }), /参照できません/);
   } finally { f.store.db.close(); }
 });
 

@@ -14,6 +14,8 @@
     <SolidColorBrush x:Key="OnAccentBrush" Color="#231A39"/>
     <SolidColorBrush x:Key="HighlightBrush" Color="#302A49"/>
     <SolidColorBrush x:Key="GoodBrush" Color="#89D3BA"/>
+    <SolidColorBrush x:Key="WarnBrush" Color="#F2C27B"/>
+    <SolidColorBrush x:Key="DangerBrush" Color="#FF9FA8"/>
     <Style TargetType="TextBlock">
       <Setter Property="Foreground" Value="{DynamicResource InkBrush}"/>
       <Setter Property="TextWrapping" Value="Wrap"/>
@@ -72,6 +74,91 @@
       <Setter Property="HorizontalContentAlignment" Value="Left"/>
       <Setter Property="MinHeight" Value="44"/>
       <Setter Property="Margin" Value="0,1,0,3"/>
+    </Style>
+    <Style x:Key="ScrollPage" TargetType="RepeatButton">
+      <Setter Property="Focusable" Value="False"/>
+      <Setter Property="IsTabStop" Value="False"/>
+      <Setter Property="Template">
+        <Setter.Value><ControlTemplate TargetType="RepeatButton"><Border Background="Transparent"/></ControlTemplate></Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="ScrollBar">
+      <Setter Property="Width" Value="12"/>
+      <Setter Property="MinWidth" Value="12"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ScrollBar">
+            <Grid Background="Transparent">
+              <Track x:Name="PART_Track" IsDirectionReversed="True">
+                <Track.DecreaseRepeatButton><RepeatButton Command="ScrollBar.PageUpCommand" Style="{StaticResource ScrollPage}"/></Track.DecreaseRepeatButton>
+                <Track.IncreaseRepeatButton><RepeatButton Command="ScrollBar.PageDownCommand" Style="{StaticResource ScrollPage}"/></Track.IncreaseRepeatButton>
+                <Track.Thumb>
+                  <Thumb MinHeight="32">
+                    <Thumb.Template>
+                      <ControlTemplate TargetType="Thumb">
+                        <Border x:Name="Grip" Background="{DynamicResource MutedBrush}" Opacity=".45" CornerRadius="4" Margin="2"/>
+                        <ControlTemplate.Triggers>
+                          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Grip" Property="Opacity" Value=".8"/></Trigger>
+                          <Trigger Property="IsDragging" Value="True"><Setter TargetName="Grip" Property="Opacity" Value="1"/></Trigger>
+                        </ControlTemplate.Triggers>
+                      </ControlTemplate>
+                    </Thumb.Template>
+                  </Thumb>
+                </Track.Thumb>
+              </Track>
+            </Grid>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="LinkButton" TargetType="Button">
+      <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="HorizontalAlignment" Value="Left"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Frame" Background="Transparent" BorderThickness="1" BorderBrush="Transparent" CornerRadius="4" Margin="-3,-1" Padding="2,0">
+              <TextBlock x:Name="Label" Text="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}" FontSize="13.5"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Label" Property="TextDecorations" Value="Underline"/></Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="ChoiceButton" TargetType="RadioButton">
+      <Setter Property="Foreground" Value="{DynamicResource InkBrush}"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Margin" Value="0,0,8,6"/>
+      <Setter Property="MinHeight" Value="37"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RadioButton">
+            <Border x:Name="Frame" CornerRadius="8" BorderThickness="1" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource LineBrush}" Padding="12,8">
+              <StackPanel Orientation="Horizontal">
+                <Grid Width="13" Height="13" Margin="0,0,7,0" VerticalAlignment="Center">
+                  <Ellipse Stroke="{DynamicResource MutedBrush}" StrokeThickness="1.3"/>
+                  <Ellipse x:Name="Mark" Width="7" Height="7" Fill="{DynamicResource AccentBrush}" Visibility="Hidden"/>
+                </Grid>
+                <TextBlock Text="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}" VerticalAlignment="Center"/>
+              </StackPanel>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="Mark" Property="Visibility" Value="Visible"/>
+                <Setter TargetName="Frame" Property="Background" Value="{DynamicResource HighlightBrush}"/>
+              </Trigger>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/></Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
     </Style>
     <Style TargetType="TextBox">
       <Setter Property="Foreground" Value="{DynamicResource InkBrush}"/>

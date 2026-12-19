@@ -14,6 +14,7 @@ import { SharedMemory, archiveMemoryInput, getMemoryInput, linkMemoryInput, memo
   saveMemoryInput, searchMemoryInput, sharedContextInput, verifyMemoryInput } from './memory.js';
 import type { ErrorCode } from './model.js';
 import { UserError, hash, issueFilters, limit, numericId, page, prFilters } from './model.js';
+import { Activity, listActivityInput } from './activity.js';
 import { Conflicts, checkConflictsInput } from './conflicts.js';
 import { HandoffDrafts, draftHandoffInput } from './handoff-draft.js';
 import { Tasks, createTaskInput, getTaskInput, listRequestsInput, listTasksInput, respondRequestInput, sendRequestInput, updateTaskInput } from './tasks.js';
@@ -24,7 +25,7 @@ import { schemaVersion } from './storage.js';
 export const version = '0.1.0-alpha.4';
 /** Optional abilities a client can check before using newer tools against an older server. */
 export const features = ['structured_errors', 'github_details', 'github_conditional_requests', 'github_webhook', 'sessions', 'memory_ranking', 'memory_verification',
-  'conflicts', 'tasks', 'handoff_drafts'] as const;
+  'conflicts', 'tasks', 'handoff_drafts', 'activity'] as const;
 const started = new Date().toISOString();
 type ReportAction = 'progress' | 'block' | 'review' | 'pause' | 'finish';
 
@@ -129,6 +130,7 @@ export function mcpFor(actor: string, reader: GitHubReader, onFailure: () => voi
   const conflicts = new Conflicts(reader);
   const tasks = new Tasks(reader);
   const drafts = new HandoffDrafts(reader);
+  const activity = new Activity(reader);
   const project = (id: string) => reader.require(actor, id);
   const projectInput = z.strictObject({ project_id: projectId });
   const workInput = z.strictObject({ work_id: numericId });
@@ -200,6 +202,8 @@ export function mcpFor(actor: string, reader: GitHubReader, onFailure: () => voi
     }, true);
   register('check_conflicts', 'セッション同士の変更の重なりを Git 差分から検出。mine で自分に関係する組に絞る。検出だけを行い、変更は加えない', checkConflictsInput,
     async input => await conflicts.check(actor, input));
+  register('list_activity', 'プロジェクトの最近の動き。作業、タスク、引き継ぎ、共有メモリ、セッションの変化を新しい順に返す', listActivityInput,
+    async input => await activity.list(actor, input));
   register('list_tasks', '共有タスクの一覧。既定では終了分を除き、優先度順', listTasksInput, async input => await tasks.list(actor, input));
   register('get_task', 'タスクの説明、依存、サブタスク、作業、履歴', getTaskInput, async input => await tasks.get(actor, input));
   register('create_task', '共有タスクを作成。親タスク、依存、担当、Issue を指定できる', createTaskInput, async input => await tasks.create(actor, input), true);

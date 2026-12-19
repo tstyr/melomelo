@@ -112,7 +112,7 @@ export class MeloService {
   }
 
   private elapsed(work: Work) {
-    return { ...work, minutes_since_report: Math.max(0, Math.floor((Date.parse(this.now()) - Date.parse(work.updated_at)) / 60_000)) };
+    return { ...work, developer: this.actorLabel(work.actor_id), minutes_since_report: Math.max(0, Math.floor((Date.parse(this.now()) - Date.parse(work.updated_at)) / 60_000)) };
   }
 
   getWork(actorId: string, id: number) {
@@ -270,7 +270,7 @@ export class MeloService {
     return this.store.db.prepare(`SELECT handoffs.id,work_id,author_id,created_at,data FROM handoffs
       JOIN work ON work.id=handoffs.work_id WHERE project_id=? ORDER BY handoffs.id DESC LIMIT ? OFFSET ?`)
       .all(projectId, limit, (page - 1) * limit).map(row => ({
-        id: Number(row.id), work_id: Number(row.work_id), author_id: String(row.author_id), created_at: String(row.created_at),
+        id: Number(row.id), work_id: Number(row.work_id), author_id: String(row.author_id), author: this.actorLabel(String(row.author_id)), created_at: String(row.created_at),
         summary: (JSON.parse(String(row.data)) as HandoffFields).summary,
       }));
   }

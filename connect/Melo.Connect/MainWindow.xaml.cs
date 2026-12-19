@@ -7,6 +7,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Interop;
+using System.Diagnostics;
 using Melo.Connect.Core;
 using Microsoft.Win32;
 
@@ -39,6 +40,10 @@ public partial class MainWindow : Window
         LoadPreferences();
         LoadWorkspaces();
         Theme();
+        VersionText.Text = "v" + MeloClient.ClientVersion;
+        SystemParameters.StaticPropertyChanged += ContrastChanged;
+        Closed += (_, _) => SystemParameters.StaticPropertyChanged -= ContrastChanged;
+        StartDashboard();
         SourceInitialized += (_, _) => UpdateTitleBar();
         Show("home");
         DragOver += InvitationDragOver;
@@ -95,12 +100,23 @@ public partial class MainWindow : Window
     private void Theme()
     {
         var colors = light
-            ? new[] { "#F6F4FA", "#EEEBF5", "#FFFFFF", "#FAF8FE", "#D8D0E5", "#221D35", "#5E5870", "#60468F", "#D9C8FF", "#251B38", "#E8DEF7", "#276B59" }
-            : new[] { "#111422", "#151829", "#1A1E31", "#131628", "#30344C", "#F3EFFA", "#B0ACC5", "#C8B5FB", "#D4C3FF", "#231A39", "#302A49", "#89D3BA" };
-        var names = new[] { "Canvas", "Sidebar", "Panel", "Field", "Line", "Ink", "Muted", "Accent", "AccentFill", "OnAccent", "Highlight", "Good" };
+            ? new[] { "#F6F4FA", "#EEEBF5", "#FFFFFF", "#FAF8FE", "#D8D0E5", "#221D35", "#5E5870", "#60468F", "#D9C8FF", "#251B38", "#E8DEF7", "#276B59", "#825000", "#B3263A" }
+            : new[] { "#111422", "#151829", "#1A1E31", "#131628", "#30344C", "#F3EFFA", "#B0ACC5", "#C8B5FB", "#D4C3FF", "#231A39", "#302A49", "#89D3BA", "#F2C27B", "#FF9FA8" };
+        var names = new[] { "Canvas", "Sidebar", "Panel", "Field", "Line", "Ink", "Muted", "Accent", "AccentFill", "OnAccent", "Highlight", "Good", "Warn", "Danger" };
+        // In a Windows contrast theme, every color comes from the user's own palette.
+        var contrast = SystemParameters.HighContrast ? new[] { SystemColors.WindowColor, SystemColors.WindowColor, SystemColors.WindowColor, SystemColors.WindowColor,
+            SystemColors.WindowTextColor, SystemColors.WindowTextColor, SystemColors.WindowTextColor, SystemColors.HotTrackColor, SystemColors.HighlightColor, SystemColors.HighlightTextColor,
+            SystemColors.WindowColor, SystemColors.WindowTextColor, SystemColors.WindowTextColor, SystemColors.WindowTextColor } : null;
         for (var index = 0; index < names.Length; index++)
-            Application.Current.Resources[names[index] + "Brush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(colors[index]));
+            Application.Current.Resources[names[index] + "Brush"] = new SolidColorBrush(contrast?[index] ?? (Color)ColorConverter.ConvertFromString(colors[index]));
         UpdateTitleBar();
+    }
+
+    private void ContrastChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs change)
+    {
+        if (change.PropertyName != nameof(SystemParameters.HighContrast)) return;
+        Theme();
+        if (!busy) Show(page);
     }
 
     [DllImport("dwmapi.dll")]
@@ -121,12 +137,14 @@ public partial class MainWindow : Window
         var setup = destination is "welcome" or "join" or "existing" or "administrator";
         Sidebar.Visibility = setup || selected is null ? Visibility.Collapsed : Visibility.Visible;
         SidebarColumn.Width = new GridLength(Sidebar.Visibility == Visibility.Visible ? 174 : 0);
-        PageContent.MaxWidth = setup ? 600 : 760;
+        PageContent.MaxWidth = setup ? 600 : destination == "dashboard" ? 1180 : 760;
         Navigation.Children.Clear();
         foreach (var row in new[] {
             ("home", "ホーム", "Home", "M2,8 L9,2 L16,8 L16,16 L2,16 Z"),
+            ("dashboard", "チームの状況", "Overview", "M2,16 V9 M7,16 V3 M12,16 V11 M17,16 V6"),
             ("workspaces", "チーム", "Team", "M2,2 H8 V8 H2 Z M10,2 H16 V8 H10 Z M2,10 H8 V16 H2 Z M10,10 H16 V16 H10 Z"),
             ("ai", "AI 連携", "AI clients", "M9,1 L17,9 L9,17 L1,9 Z M9,5 L5,9 L9,13 L13,9 Z"),
+            ("sharing", "作業の共有", "Sharing", "M9,11 V2 M5,6 L9,2 L13,6 M2,10 V16 H16 V10"),
             ("settings", "設定", "Settings", "M2,4 H16 M2,9 H16 M2,14 H16 M6,2 V6 M12,7 V11 M8,12 V16")
         })
         {
@@ -150,6 +168,8 @@ public partial class MainWindow : Window
             case "join": JoinWizard(); break;
             case "existing": Existing(); break;
             case "administrator": Administrator(); break;
+            case "dashboard": Team(); break;
+            case "sharing": Sharing(); break;
             case "workspaces": Workspaces(); break;
             case "ai": Ai(); break;
             case "diagnostics": Diagnostics(); break;
@@ -190,7 +210,9 @@ public partial class MainWindow : Window
 
     private void Heading(string title, string summary)
     {
-        PageContent.Children.Add(Text(title, 24));
+        var heading = Text(title, 24);
+        AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level1);
+        PageContent.Children.Add(heading);
         var description = Text(summary, muted: true);
         description.Margin = new Thickness(0, 6, 0, 15);
         PageContent.Children.Add(description);
@@ -204,7 +226,9 @@ public partial class MainWindow : Window
             CornerRadius = new CornerRadius(9), Margin = new Thickness(0, 0, 0, 9), Padding = new Thickness(15, 12, 15, 12), Child = card
         };
         parent.Children.Add(border);
-        card.Children.Add(Text(title, 17));
+        var heading = Text(title, 17);
+        AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level2);
+        card.Children.Add(heading);
         if (details is not null)
         {
             var description = Text(details, muted: true);
@@ -252,7 +276,8 @@ public partial class MainWindow : Window
         var hero = Card(PageContent, workspace.Profile.Name,
             T("接続ユーザー · ", "Connection account · ") + workspace.Profile.User, true);
         var actions = Actions(hero);
-        Button(actions, T("接続を確認", "Verify connection"), () => CheckConnection("home"), true);
+        Button(actions, T("チームの状況を見る", "Open team overview"), () => Show("dashboard"), true);
+        Button(actions, T("接続を確認", "Verify connection"), () => CheckConnection("home"));
         Button(actions, T("接続診断", "Connection diagnostics"), () => Show("diagnostics"));
         var cards = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2, Margin = new Thickness(0, 3, 0, 0) };
         PageContent.Children.Add(cards);
@@ -474,7 +499,7 @@ public partial class MainWindow : Window
     {
         var dialog = new SaveFileDialog { FileName = "melo-connect-diagnostics.json", Filter = "JSON (*.json)|*.json" };
         if (dialog.ShowDialog(this) != true) return;
-        var report = new { product = "melo Connect", version = "0.1.0-alpha.4", platform = "Windows",
+        var report = new { product = "melo Connect", version = MeloClient.ClientVersion, platform = "Windows",
             recordedAt = DateTimeOffset.UtcNow, tailscale, connection = connection?.Code ?? "unchecked",
             clients = registrations.ToDictionary(entry => entry.Key.ToString(), entry => entry.Value.ToString()), settings = corrupt ? "corrupt" : "ok" };
         await File.WriteAllTextAsync(dialog.FileName, JsonSerializer.Serialize(report, WorkspaceStore.Json));
@@ -490,6 +515,19 @@ public partial class MainWindow : Window
         var language = Card(PageContent, T("言語", "Language"), japanese ? "日本語" : "English");
         Button(Actions(language), japanese ? "Switch to English" : "日本語に変更",
             () => Run(() => { japanese = !japanese; SavePreferences(); Show("settings"); return Task.CompletedTask; }));
+        var updates = Card(PageContent, T("更新", "Updates"), T("使用中の版 ", "Installed version ") + MeloClient.ClientVersion + "\n" +
+            T("ボタンを押したときだけ GitHub の公開版を確認します。自動では更新しません。", "GitHub releases are checked only when you press the button. Nothing is installed automatically."));
+        Button(Actions(updates), T("更新を確認", "Check for updates"), () => Run(async () =>
+        {
+            var release = await Updates.Newer(MeloClient.ClientVersion);
+            Show("settings");
+            lastCode = release is null ? "update_current" : "update_found";
+            if (release is null) return;
+            var found = Card(PageContent, T("新しい版 ", "New version ") + release.Version, T("ページで変更点と SHA-256 を確認し、ZIP を別のフォルダーに展開してください。設定と鍵はそのまま使えます。",
+                "Read the changes and the SHA-256 on the release page, then extract the ZIP to a new folder. Your settings and keys stay in place."), true);
+            Button(Actions(found), T("公開ページを開く", "Open release page"), () => Process.Start(new ProcessStartInfo(release.Page.AbsoluteUri) { UseShellExecute = true })?.Dispose(), true);
+            found.BringIntoView();
+        }));
         var invitations = Card(PageContent, T("招待ファイル", "Invitation files"),
             T("Windows にこのアプリを登録して、招待ファイルをダブルクリックで開けるようにします。", "Register this app to open invitation files from Windows."));
         Button(Actions(invitations), T("招待ファイルの関連付け", "Associate invitation files"), RegisterFileAssociation);
@@ -549,6 +587,12 @@ public partial class MainWindow : Window
         "client_collision" => T("同名の既存登録があるため、変更を中止しました。", "An unrelated entry has the same name. Its configuration was preserved."),
         "client_registration_failed" => T("AI クライアントへの登録に失敗しました。登録状況と設定バックアップを確認してください。",
             "Registration failed. Check the current registration and the configuration backup."),
+        "update_current" => T("新しい公開版はありません。", "No newer release is published."),
+        "update_found" => T("新しい版が公開されています。", "A newer version is available."),
+        "update_unavailable" => T("公開版を確認できませんでした。時間をおいて再試行してください。", "Releases could not be checked. Try again later."),
+        "agent_settings_corrupt" => T("共有の設定ファイルが壊れています。リポジトリの追加をやり直してください。", "The sharing settings file is damaged. Add the repositories again."),
+        "agent_missing" => T("melo-agent.exe が見つかりません。ZIP を展開したフォルダーから起動してください。", "melo-agent.exe was not found. Start the app from the extracted ZIP folder."),
+        "agent_path_spaces" => T("Codex のフックは、空白を含むフォルダーから起動できません。空白のないフォルダーに移してください。", "Codex hooks cannot start from a folder with spaces in its path. Move the app to a folder without spaces."),
         "copied" => T("クリップボードにコピーしました。", "Copied to the clipboard."),
         "git_missing" or "git_repository" => T("Git と対象リポジトリを確認してください。", "Check Git and the selected repository."),
         "unchecked" => T("未検査", "Not checked"),
