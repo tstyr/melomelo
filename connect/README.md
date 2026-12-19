@@ -1,5 +1,7 @@
 # melo Connect
 
+On first launch, choose **Join a team** and open your `.melo-invite` file. Paste the verification code received from your administrator through a separate trusted channel, then follow the prompts to prepare your device, submit the Discord request, and check access after approval. Choose **Connect to an existing server** to use an existing profile and key. See the [onboarding and administrator guide](../docs/melo-connect-onboarding.md) for the Discord commands and fallback steps.
+
 melo Connect is a portable Windows 11 x64 setup app for joining a melo workspace. It configures dedicated SSH access and registers a local STDIO MCP server with Codex CLI or Claude Code.
 
 [日本語](README.ja.md) · [Server security and operations](../docs/melo-connect-security.md) · [Troubleshooting](../docs/melo-connect-troubleshooting.md)

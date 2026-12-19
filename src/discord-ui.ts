@@ -6,6 +6,7 @@ import type {
 } from 'discord.js';
 import { z } from 'zod';
 import { repositoryUrl } from './config.js';
+import { connectInvitation } from './connect-invite.js';
 import type { GitHubReader, Run } from './github.js';
 import { Invitations } from './invitations.js';
 import { SharedMemory, memoryCategoryKey, memoryLabels } from './memory.js';
@@ -149,21 +150,26 @@ export class DiscordUI {
     if (action === 'create') {
       const member = options.getUser('member', true);
       if (member.bot) throw new UserError('参加する本人の Discord アカウントを指定してください');
+      const permission = options.getString('permission', true);
       const invite = this.invitations.create(actor, {
         discord: member.id, github: options.getString('github', true), project: options.getString('project', true),
-        permission: options.getString('permission', true), minutes: options.getInteger('minutes') ?? 120,
+        permission, minutes: options.getInteger('minutes') ?? 120,
       });
-      const text = '招待 ID `' + invite.id + '`\n招待コード `' + invite.code + '`\n期限 ' + this.format(invite.expires) +
-        '\n専用 SSH ユーザー `' + invite.account + '`\n招待した本人にだけ、管理者が確認した接続案内と一緒にコードを渡してください。';
-      const connect = this.reader.melo.config.connect;
+      const config = this.reader.melo.config;
+      const connect = config.connect;
       if (connect) {
-        await target.editReply({ content: text + '\n添付の接続案内 JSON を melo Connect で開いてください。', flags: MessageFlags.SuppressEmbeds, files: [{
-          attachment: Buffer.from(JSON.stringify({ ...connect, user: invite.account, project: invite.project, invitationExpiresAt: invite.expires }, null, 2)),
-          name: 'melo-profile.json',
-        }] });
+        const { attachment, verification } = connectInvitation(connect, invite, {
+          guildId: config.guildId, channelId: target.channelId, recipientDiscordId: member.id, permission,
+        });
+        await target.editReply({
+          content: '招待 ID `' + invite.id + '`\n期限 ' + this.format(invite.expires) +
+            '\n本人に `.melo-invite` を個別に渡し、ファイルの確認コードは通話など別の信頼できる経路で伝えてください。\n確認コード `' + verification + '`',
+          flags: MessageFlags.SuppressEmbeds, files: [{ attachment, name: 'team.melo-invite' }],
+        });
         return null;
       }
-      return text;
+      return '招待 ID `' + invite.id + '`\n招待コード `' + invite.code + '`\n期限 ' + this.format(invite.expires) +
+        '\n専用 SSH ユーザー `' + invite.account + '`\n招待した本人にだけ、管理者が確認した接続案内と一緒にコードを渡してください。';
     }
     if (action === 'request') {
       const request = this.invitations.request(actor, options.getString('submission', true));
