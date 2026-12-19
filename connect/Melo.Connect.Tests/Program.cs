@@ -46,6 +46,16 @@ try
         "invite_file_invalid"), "reject malformed recipient identities");
     Check(!invitation.ToString().Contains(invitation.Code), "invite record cannot leak its code through ToString");
 
+    var publicMaterial = Convert.ToBase64String(Enumerable.Range(1, 32).Select(value => (byte)value).ToArray());
+    var hostFingerprint = SshSetup.Fingerprint(publicMaterial)!;
+    var knownHost = $"# ssh-keygen comment\n|1|host|hash\tssh-ed25519\t{publicMaterial} cached host label\n";
+    Check(SshSetup.FindHostPin(knownHost, hostFingerprint, "melo-fixture", out var sawKey) ==
+        $"melo-fixture ssh-ed25519 {publicMaterial}\n" && sawKey, "reuse a matching cached host key with a hashed host or comment");
+    Check(SshSetup.FindHostPin(knownHost, profile.Fingerprint, "melo-fixture", out sawKey) is null && sawKey,
+        "cached keys cannot override the expected host fingerprint");
+    Check(Rejects(() => SshSetup.FindHostPin(knownHost + $"@revoked example ssh-ed25519 {publicMaterial}\n",
+        hostFingerprint, "melo-fixture", out _), "host_key_revoked"), "an explicitly revoked host key cannot be reused");
+
     var store = new WorkspaceStore(temporary);
     var first = Workspace.Create(profile);
     var second = Workspace.Create(profile with { Name = "Another team", Server = "test.example" });
