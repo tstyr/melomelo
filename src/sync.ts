@@ -8,7 +8,7 @@ type Event = { kind: NotificationKind; key: string; notice: Notice; group?: stri
 const ciFailure = new Set(['failure', 'timed_out', 'startup_failure', 'action_required', 'stale']);
 const formatPR = (pr: Pull) => 'PR #' + pr.number + ' · ' + pr.title;
 
-function issueEvent(current: Issue, previous: Issue | undefined, boundary: string): Event[] {
+function issueEvent(current: Issue, previous: Issue | undefined, boundary: string, notifyUpdates: boolean): Event[] {
   const events: Event[] = [];
   const push = (action: string, date: string) => events.push({
     kind: 'issue', key: 'issue:' + current.number + ':' + action + ':' + date,
@@ -21,10 +21,16 @@ function issueEvent(current: Issue, previous: Issue | undefined, boundary: strin
   if (current.state === 'open' && (previous?.state === 'closed' || !previous && current.created_at < boundary)) {
     push('再オープン', current.updated_at);
   }
+  if (notifyUpdates && previous && current.state === 'open' && previous.state === current.state &&
+      current.updated_at >= boundary && current.updated_at > previous.updated_at &&
+      (current.title !== previous.title ||
+       [...current.assignees].sort().join(',') !== [...previous.assignees].sort().join(','))) {
+    push('更新', current.updated_at);
+  }
   return events;
 }
 
-function pullEvents(current: Pull, previous: Pull | undefined, boundary: string): Event[] {
+function pullEvents(current: Pull, previous: Pull | undefined, boundary: string, notifyUpdates: boolean): Event[] {
   const events: Event[] = [];
   const group = 'pr:' + current.number;
   const push = (kind: 'pr' | 'review', action: string, suffix: string, text = formatPR(current), url = current.url) => {
@@ -40,6 +46,11 @@ function pullEvents(current: Pull, previous: Pull | undefined, boundary: string)
   if (current.state === 'open' && previous?.draft && !current.draft) {
     push('pr', 'PR レビュー可能', 'ready:' + current.updated_at);
   }
+  if (notifyUpdates && previous && current.state === 'open' && previous.state === current.state &&
+      current.draft === previous.draft && current.updated_at >= boundary && current.updated_at > previous.updated_at &&
+      (current.title !== previous.title || current.head !== previous.head)) {
+    push('pr', 'PR 更新', 'updated:' + current.updated_at);
+  }
   if (current.state === 'open' && !current.draft) {
     const added = current.reviewers.filter(person => (previous?.draft || !previous?.reviewers.includes(person)));
     if (added.length) push('review', 'PR レビュー依頼', 'requested:' + current.updated_at + ':' + added.join(','),
@@ -54,7 +65,8 @@ function pullEvents(current: Pull, previous: Pull | undefined, boundary: string)
   return events;
 }
 
-function ciEvent(current: Run, previous: Run | undefined, oldRuns: Run[], boundary: string): Event | undefined {
+function ciEvent(current: Run, previous: Run | undefined, oldRuns: Run[], boundary: string,
+  notifySuccessfulRuns: boolean): Event | undefined {
   if (current.status !== 'completed' || !current.conclusion) return;
   if (previous?.status === 'completed' && previous.attempt === current.attempt && previous.conclusion === current.conclusion) return;
   if (!previous && current.updated_at < boundary) return;
@@ -63,12 +75,13 @@ function ciEvent(current: Run, previous: Run | undefined, oldRuns: Run[], bounda
     && run.status === 'completed' && run.updated_at <= current.updated_at
     && (run.id !== current.id || run.attempt !== current.attempt));
   const recovery = current.conclusion === 'success' && !!match?.conclusion && ciFailure.has(match.conclusion);
-  // Report failures and recoveries. The live build view includes all workflow results.
-  if (!failure && !recovery) return;
+  const success = current.conclusion === 'success';
+  if (!failure && !recovery && !(success && notifySuccessfulRuns)) return;
   return {
     kind: 'ci', key: 'ci:' + current.id + ':' + current.attempt + ':' + current.conclusion,
     notice: {
-      title: failure ? 'CI 失敗' : 'CI 復旧', text: [current.name, current.ref, current.conclusion].filter(Boolean).join(' · '),
+      title: failure ? 'CI 失敗' : recovery ? 'CI 復旧' : 'CI 成功',
+      text: [current.name, current.ref, current.conclusion].filter(Boolean).join(' · '),
       color: failure ? 'failure' : 'success', url: current.url,
     },
   };
@@ -122,19 +135,19 @@ export class GitHubSync {
           if (!current) continue;
           const key = String(current.number);
           const previous = store.snapshot<Issue>(project.id, 'issue', key);
-          if (boundary) events.push(...issueEvent(current, previous, boundary));
+          if (boundary) events.push(...issueEvent(current, previous, boundary, project.notifyUpdates));
           store.putSnapshot(project.id, 'issue', key, current.state, current.updated_at, current);
         }
         for (const current of pullMap.values()) {
           const key = String(current.number);
           const previous = store.snapshot<Pull>(project.id, 'pr', key);
-          if (boundary) events.push(...pullEvents(current, previous, boundary));
+          if (boundary) events.push(...pullEvents(current, previous, boundary, project.notifyUpdates));
           store.putSnapshot(project.id, 'pr', key, current.state, current.updated_at, current);
         }
         for (const current of [...runs].sort((a, b) => a.updated_at.localeCompare(b.updated_at))) {
           const key = String(current.id);
           const previous = store.snapshot<Run>(project.id, 'ci', key);
-          const event = boundary && ciEvent(current, previous, oldRuns, boundary);
+          const event = boundary && ciEvent(current, previous, oldRuns, boundary, project.notifySuccessfulRuns);
           if (event) events.push(event);
           store.putSnapshot(project.id, 'ci', key, current.status ?? 'unknown', current.updated_at, current);
         }

@@ -1,0 +1,18 @@
+[Unit]
+Description=Make and verify an online backup of the melo SQLite database
+
+[Service]
+Type=oneshot
+User=melo
+Group=melo-bridge
+UMask=0077
+Environment=MELO_DB=/var/lib/melo/melo.sqlite
+ExecStart=/opt/melo/bin/melo-backup /usr/bin/node /opt/melo/current/dist/src/admin.js /var/backups/melo
+TimeoutStartSec=5min
+Nice=10
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/backups/melo /var/lib/melo
+RestrictAddressFamilies=AF_UNIX

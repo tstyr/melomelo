@@ -7,8 +7,9 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import type { APIEmbed, Interaction } from 'discord.js';
-import { Delivery, destinationAudience, noticeEmbed } from '../src/delivery.js';
+import { OverwriteType, PermissionFlagsBits } from 'discord.js';
+import type { APIEmbed, APIRole, Interaction } from 'discord.js';
+import { Delivery, channelPermissions, destinationAudience, noticeEmbed, notificationPermissions } from '../src/delivery.js';
 import type { DeliveryPort } from '../src/delivery.js';
 import { commands } from '../src/discord-commands.js';
 import { DiscordUI } from '../src/discord-ui.js';
@@ -70,6 +71,54 @@ test('GitHub 初回同期を抑制し、Issue・PR・レビュー・CI・リリ�
     reopened?.db.close();
     rmSync(temp, { recursive: true, force: true });
   }
+});
+
+test('Issue と PR の実質的な変更、通常の CI 成功を設定有効時に一度通知する', async () => {
+  const f = fixture();
+  const project = { ...f.project, notifyUpdates: true, notifySuccessfulRuns: true };
+  const sync = new GitHubSync(f.melo, f.github, quiet);
+  const notices = () => f.store.db.prepare('SELECT notices FROM outbox ORDER BY id').all()
+    .map(row => String(row.notices)).join('\n');
+  try {
+    f.cases.issues = [makeIssue(1, delta(-60)), makeIssue(3, delta(-60))];
+    f.cases.pulls = [makePull(2, delta(-50), false)];
+    f.cases.runs = [makeRun(5, delta(-40), 'completed', 'success')];
+    await sync.sync(project);
+    assert.equal(f.store.pending(), 0);
+    f.clock.advance(181);
+    f.cases.issues = [
+      { ...makeIssue(1, delta(75)), title: 'Updated issue title' },
+      makeIssue(3, delta(80)),
+    ];
+    f.cases.pulls = [{ ...makePull(2, delta(85), false), title: 'Updated pull request title' }];
+    f.cases.runs.push(makeRun(6, delta(90), 'completed', 'success'));
+    await sync.sync(project);
+    assert.match(notices(), /Issue 更新.*Updated issue title/);
+    assert.match(notices(), /PR 更新.*Updated pull request title/);
+    assert.match(notices(), /CI 成功/);
+    assert.doesNotMatch(notices(), /#3/);
+    const previous = notices();
+    f.clock.advance(181);
+    await sync.sync(project);
+    assert.equal(notices(), previous);
+  } finally { f.store.db.close(); }
+});
+
+test('Discord の事前検査はロールとメンバー上書きから Bot の投稿権限を判定する', () => {
+  const role = '200000000000000010';
+  const bot = '200000000000000011';
+  const flags = PermissionFlagsBits;
+  const roles = [
+    { id: guild, permissions: String(flags.ViewChannel | flags.SendMessages) },
+    { id: role, permissions: String(flags.EmbedLinks | flags.ReadMessageHistory) },
+  ] as APIRole[];
+  const everyone = { id: guild, type: OverwriteType.Role, deny: String(flags.ViewChannel), allow: '0' };
+  const roleGrant = { id: role, type: OverwriteType.Role, allow: String(flags.ViewChannel), deny: '0' };
+  const memberDeny = { id: bot, type: OverwriteType.Member, allow: '0', deny: String(flags.EmbedLinks) };
+  assert.equal(channelPermissions(guild, bot, [role], roles, [everyone]).has(notificationPermissions), false);
+  assert.equal(channelPermissions(guild, bot, [role], roles, [everyone, roleGrant]).has(notificationPermissions), true);
+  assert.equal(channelPermissions(guild, bot, [role], roles, [everyone, roleGrant, memberDeny])
+    .has(notificationPermissions), false);
 });
 
 test('GitHub 障害時は取得時刻を維持し、バックオフ後に復旧する', async () => {
