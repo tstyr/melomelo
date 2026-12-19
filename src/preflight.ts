@@ -57,8 +57,16 @@ async function preflight() {
     check('discord/guild-member', !botAdmin || allowAdmin, botAdmin
       ? (allowAdmin ? '専用 Bot の管理者権限を設定で許可しています' : '専用 Bot の管理者権限が設定で許可されていません') : undefined);
     const projects = config.projects.filter(project => project.enabled);
-    const ids = new Set([...config.commandChannelIds, config.dashboardChannelId,
-      ...projects.flatMap(project => [project.githubChannelId, project.aiLogChannelId ?? config.aiLogChannelId])]);
+    const ids = new Set(config.commandChannelIds);
+    if (config.discordDeliveryEnabled) {
+      ids.add(config.dashboardChannelId);
+      for (const project of projects) {
+        ids.add(project.githubChannelId);
+        ids.add(project.aiLogChannelId ?? config.aiLogChannelId);
+      }
+    } else {
+      check('discord/delivery-disabled', true, '自動投稿を停止しています。通知先の閲覧権限は検証対象外です');
+    }
     for (const id of ids) {
       const key = 'discord/channel/' + id;
       try {

@@ -2,12 +2,14 @@
 set -euo pipefail
 umask 077
 
-if [[ $EUID != 0 || $# != 6 ]]; then
+if [[ $EUID != 0 || $# -lt 6 || $# -gt 7 ]]; then
   printf '%s\n' 'Usage: sudo bash deploy/melo-add-mcp-user.sh NODE MCP_USER GITHUB_LOGIN DISCORD_ID PROJECT_ID SSH_PUBLIC_KEY' >&2
   exit 1
 fi
 node=$(realpath -e -- "$1")
 account=$2 github=$3 discord=$4 project=$5 public_key=$6
+mode=${7:-manual}
+[[ "$mode" == manual || "$mode" == invitation ]]
 [[ -x "$node" && "$node" =~ ^/[a-zA-Z0-9/_.-]+$ ]]
 [[ "$account" =~ ^melo-[a-z0-9][a-z0-9_-]{0,22}$ && "$github" =~ ^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}$ ]]
 [[ "$discord" =~ ^[1-9][0-9]{16,19}$ && "$project" =~ ^[a-z0-9][a-z0-9-]{0,31}$ ]]
@@ -64,7 +66,7 @@ config_candidate=$(mktemp /etc/melo/.projects-mcp.XXXXXXXX)
 trap 'rm -f -- "$key_candidate" "$config_candidate"' EXIT
 printf 'restrict,command="%s %s/bridge.js /run/melo/mcp.sock %s" %s %s\n' \
   "$node" "$app" "$credential" "$algorithm" "$key" > "$key_candidate"
-if [[ -f "$authorized" ]] && ! cmp -s "$authorized" "$key_candidate"; then
+if [[ "$mode" == manual && -f "$authorized" ]] && ! cmp -s "$authorized" "$key_candidate"; then
   printf '%s\n' 'An SSH key is already configured. Use the key rotation procedure.' >&2
   exit 1
 fi
@@ -72,10 +74,10 @@ if [[ ! -f "$credential" ]]; then "$node" "$app/admin.js" credential "$credentia
 chown "$account":"$group" "$credential"
 chmod 0600 "$credential"
 
-"$node" --input-type=module - "$config" "$config_candidate" "$credential" "$discord" "$github" "$project" <<'MEMBER'
+"$node" --input-type=module - "$config" "$config_candidate" "$credential" "$discord" "$github" "$project" "$mode" <<'MEMBER'
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
-const [file, candidate, credential, discord, github, project] = process.argv.slice(2);
+const [file, candidate, credential, discord, github, project, mode] = process.argv.slice(2);
 const config = JSON.parse(readFileSync(file, 'utf8'));
 const hash = createHash('sha256').update(readFileSync(credential, 'utf8').trim()).digest('hex');
 const person = config.people.find(person => person.discordId === discord) ?? { discordId: discord, githubLogin: github };
@@ -83,6 +85,13 @@ if (person.mcpTokenHash && person.mcpTokenHash !== hash) throw new Error('The ex
 person.mcpTokenHash = hash;
 if (!config.people.includes(person)) config.people.push(person);
 const target = config.projects.find(value => value.id === project);
+if (mode === 'invitation') {
+  target.invitationMembers ??= [];
+  if (target.members.includes(discord) && !target.invitationMembers.includes(discord)) {
+    throw new Error('A direct membership cannot be converted automatically.');
+  }
+  if (!target.invitationMembers.includes(discord)) target.invitationMembers.push(discord);
+}
 if (!target.members.includes(discord)) target.members.push(discord);
 writeFileSync(candidate, JSON.stringify(config, null, 2) + '\n');
 MEMBER

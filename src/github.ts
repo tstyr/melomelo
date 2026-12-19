@@ -110,7 +110,7 @@ export class GitHub {
 
   constructor(auth: string, fetcher: typeof fetch = fetch, shutdown?: AbortSignal, private readonly time = Date.now) {
     this.api = new Octokit({
-      auth, userAgent: 'melomelo/0.1.0-alpha.3',
+      auth, userAgent: 'melomelo/0.1.0-alpha.4',
       log: { debug() {}, info() {}, warn() {}, error() {} },
       request: {
         headers: { 'x-github-api-version': '2022-11-28' },
@@ -214,18 +214,18 @@ export class GitHubReader {
   constructor(readonly melo: MeloService, readonly github: GitHub) {}
 
   async allowed(actor: string, project: Project): Promise<boolean> {
-    if (!project.enabled || !project.members.includes(actor)) return false;
+    if (!this.melo.isMember(project, actor)) return false;
     const key = project.id + '/' + actor;
     const cached = this.grants.get(key);
     if (cached && cached.expires > Date.now()) return cached.allowed;
     const pending = this.checks.get(key);
-    if (pending) return await pending;
+    if (pending) return await pending && this.melo.isMember(project, actor);
     const check = this.github.collaborator(project, this.melo.actor(actor).githubLogin).then(allowed => {
       this.grants.set(key, { allowed, expires: Date.now() + (allowed ? 180_000 : 30_000) });
       return allowed;
     }).catch(() => false).finally(() => this.checks.delete(key));
     this.checks.set(key, check);
-    return await check;
+    return await check && this.melo.isMember(project, actor);
   }
 
   async require(actor: string, id: string) {

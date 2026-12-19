@@ -1,0 +1,51 @@
+[
+  {
+    "project_id": "melomelo",
+    "category": "specification",
+    "request_id": "melomelo-a4-20261217-spec",
+    "entry": {
+      "title": "melo の共同開発境界",
+      "summary": "GitHub、Discord、SSH 経由の MCP、SQLite の Shared Memory を使い、複数プロジェクトを分離する。",
+      "body": "作業、引き継ぎ、共有メモリの権限はプロジェクト単位。利用者を Discord と GitHub、専用 SSH に紐付ける。DesktopExtension の実装は別プロジェクトが担当し、lemo は Discord サーバー構築用の別 Bot。出典は README、docs/architecture.md、AGENTS.md。",
+      "tags": ["melo-a4-acceptance", "architecture"],
+      "github_refs": [{"kind": "commit", "sha": "f358597f817c1c79334a6c092e776d9aa958c24d"}]
+    }
+  },
+  {
+    "project_id": "melomelo",
+    "category": "design_decision",
+    "request_id": "melomelo-a4-20261217-trust",
+    "entry": {
+      "title": "招待と通知の信頼境界を維持する",
+      "summary": "招待は本人の Discord 申請と管理者承認を組み合わせ、専用 SSH を Linux 管理者が発行する。",
+      "body": "コードは期限と単回利用を適用する。承認後の発行は Bot の通常権限から分離し、SSH では固定 MCP コマンドを使う。ダッシュボード・自動通知は閲覧者とリポジトリ権限の照合が通るまで保留する。クライアントの設定はローカルの STDIO 接続。",
+      "rationale": "Discord の共有先と OS 上の権限、melo 内のプロジェクト権限を別々に検査し、どこかが失敗したらデータを配信しないため。",
+      "tags": ["melo-a4-acceptance", "security"],
+      "github_refs": [{"kind": "pull_request", "number": 6}, {"kind": "pull_request", "number": 4}]
+    }
+  },
+  {
+    "project_id": "melomelo",
+    "category": "checkpoint",
+    "request_id": "melomelo-a4-20261217-operations",
+    "entry": {
+      "title": "alpha.4 受け入れの GitHub と本番の状態",
+      "summary": "GitHub の #1、#4、#5、#6 は依存順に保全する。本番の schema 2 から候補版 schema 3 への移行はメンテナンス作業。",
+      "body": "2026-12-17 JST の本番 preflight で再発行後の Bot 認証とコマンド先を確認。GitHub の非公開 melomelo 読み取りと共同開発者照合、Discord の Dashboard・通知先は未通過。ローカルの検証と本番データの確認を分け、承認済みのテスト範囲で次の作業を行う。",
+      "tags": ["melo-a4-acceptance", "operations"],
+      "github_refs": [{"kind": "pull_request", "number": 1}, {"kind": "pull_request", "number": 4}, {"kind": "pull_request", "number": 5}, {"kind": "pull_request", "number": 6}]
+    }
+  },
+  {
+    "project_id": "melomelo",
+    "category": "open_item",
+    "request_id": "melomelo-a4-20261217-next",
+    "entry": {
+      "title": "2 人の本番受け入れを進める順序",
+      "summary": "GitHub 読み取り、Discord 閲覧対象、既存 Tailnet の到達経路、2 台の相互試験を順に確認。",
+      "body": "必要な権限の確認後に両プロジェクトの初期メモリを別々に登録する。haka と neruha の別アカウントで同一メモリ ID と引き継ぎを双方向に読み取り、作業重複、private プロジェクトへの拒否と再接続を確かめる。試験用フィクスチャと本番の検証を区別する。",
+      "tags": ["melo-a4-acceptance", "next"],
+      "github_refs": [{"kind": "issue", "number": 2}, {"kind": "issue", "number": 3}, {"kind": "pull_request", "number": 6}]
+    }
+  }
+]

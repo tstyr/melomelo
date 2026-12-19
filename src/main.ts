@@ -87,7 +87,7 @@ async function main() {
       const current = await guild.commands.fetch();
       const key = hash(JSON.stringify(commands));
       const settings = 'guild-commands:' + guild.id + ':' + discord.user.id;
-      if (store.getSetting(settings) !== key || commands.some(command =>
+      if (store.getSetting(settings) !== key || current.size !== commands.length || commands.some(command =>
         !current.some(remote => remote.name === command.name))) {
         await guild.commands.set(commands);
         store.setSetting(settings, key);
@@ -121,7 +121,7 @@ async function main() {
       }),
       repeat('github_sync_loop_failed', 15_000, async () => await sync.tick(stopping)),
       repeat('discord_delivery_loop_failed', 5000, async () => {
-        if (!registered || !discord.isReady()) return;
+        if (!config.discordDeliveryEnabled || !registered || !discord.isReady()) return;
         await delivery.outbox(stopping);
         if (!stopping()) await delivery.dashboard();
       }),
