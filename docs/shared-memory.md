@@ -20,6 +20,64 @@
 - `save_memory` は `project_id`、`category`、`entry` を受け取ります。`entry` には `title`、`summary`、`body` を指定します。設計判断には `rationale` が必須です。タグは最大8件、本文は最大3000文字です。`work_id` と `handoff_id` を指定すると既存記録を参照できます。
 - `github_refs` には `{ "kind": "issue", "number": 18 }`、`pull_request`、`workflow_run`、または `{ "kind": "commit", "sha": "40桁のコミットSHA" }` の形式を指定します。リンクは対象プロジェクトの GitHub リポジトリから生成されます。入力値をもとに任意URLを取得したり、GitHubに書き込んだりする処理はありません。
 
+## 作業に合わせた取得
+
+`get_shared_context` に次の項目を渡すと、関連度の高い記録を先に返します。何も渡さない場合の動作は従来と同じです。
+
+| 項目 | 使い方 |
+|---|---|
+| `task` | これから行う作業の説明。言い回しが違う記録も3文字単位の一致で探す |
+| `issue`、`pull_request` | 同じ番号を参照する記録を優先する |
+| `branch` | 同じブランチの作業に結び付く記録を優先する。`files` を省くと、自分の共有中セッションの変更ファイルを使う |
+| `files` | 同じファイルまたはフォルダの記録を優先する |
+| `max_tokens` | 返す量の上限。既定は2500。日本語を1文字1、その他を4文字1とする概算 |
+
+各記録の `reasons` は選ばれた理由です。`issue`、`pull_request`、`work`、`file` は事実の一致、`text` と `meaning` は文章の近さを表します。直接関係する記録には、上限に余裕があれば `body` も付きます。入りきらなかった件数は `budget.omitted_memory` です。
+
+`search_memory` の結果も、検索語があるときは関連度順です。`sort: "updated"` で更新順に戻せます。`issue`、`pull_request`、`file`、`min_importance`、`verified_only` で絞り込めます。
+
+## 出典と確度
+
+`entry` には次の項目も指定できます。
+
+| 項目 | 内容 |
+|---|---|
+| `importance` | `low`、`normal`（既定）、`high`、`critical` |
+| `source` | `kind` は `human`、`ai`、`observed`、`github`。`detail` に補足 |
+| `evidence_commit` | 根拠になるコミットの40桁の SHA |
+| `files` | 関連する相対パス。末尾の `/` はフォルダ以下すべて |
+
+`verify_memory` は、特定の版を現状と照合した結果（`confirmed`、`outdated`、`contradicted`）を記録します。改訂すると、新しい版は未検証に戻ります。
+
+| `certainty` | 条件 |
+|---|---|
+| `verified` | 現在の版が `confirmed` |
+| `disputed` | 現在の版が `outdated` か `contradicted`、または有効な別の記録と矛盾する |
+| `unverified` | それ以外。誤りという意味ではない |
+
+`link_memory` は記録同士の `related` と `contradicts` を登録します。仕様を置き換えたときは、`archive_memory` の `superseded_by` に新しい記録の ID を渡します。古い仕様は `get_memory` と `status: "archived"` の検索で取得できます。
+
+同じ分類に同じタイトルと本文の有効な記録があると、`save_memory` は `conflict` を返します。よく似た記録は保存したうえで `similar` に示します。自動では統合しません。
+
+## 意味による検索（任意）
+
+同じ端末で動く埋め込みサーバーを設定すると、言葉が違っても意味の近い記録を探せます。設定しなくても、上の機能はすべて全文検索で動きます。外部の API には送信できません。
+
+```json
+"embedding": {
+  "url": "http://127.0.0.1:8080/v1/embeddings",
+  "model": "multilingual-e5-small",
+  "queryPrefix": "query: ",
+  "passagePrefix": "passage: "
+}
+```
+
+- 接続先は `127.0.0.1`、`::1`、`localhost` の HTTP に限ります。[llama.cpp のサーバー](https://github.com/ggml-org/llama.cpp/tree/master/tools/server)や [Ollama](https://docs.ollama.com/api/openai-compatibility) が提供する `/v1/embeddings` の形式を使います。
+- 保存はモデルを待ちません。保存後に8件ずつ処理します。検索時の待ち時間は既定で1.5秒までです。
+- モデルが停止すると全文検索だけで続け、15秒から最大15分の間隔で再試行します。結果の `meaning_search` で使われたかを確認できます。
+- モデルを変えると自動で作り直します。`minSimilarity`（既定 0.3）はモデルごとに調整してください。
+- 日本語と英語に対応するモデルの候補は [multilingual-e5-small](https://huggingface.co/intfloat/multilingual-e5-small) です。melo はモデルを同梱も自動取得もしません。実際のモデルでの検索品質とメモリ使用量は未検証です。
+
 ## 版の扱い
 
 更新前に `get_memory` で最新版を確認し、`revise_memory` にその番号を `expected_revision` として渡します。同時更新で番号が変わった場合は、最新版を読み直して統合します。`archive_memory` では保管理由を記録します。過去の版と保管済みの記録は `get_memory`、`list_memory_revisions`、または `search_memory` の `status: "archived"` で確認できます。検索では旧版の本文は対象外です。書き込みの再送には同じ `request_id` と同じ引数を使います。

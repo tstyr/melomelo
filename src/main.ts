@@ -4,6 +4,7 @@ import { allowsBotAdministrator, configFromFile, environment, readCredential } f
 import { Delivery, DiscordPort } from './delivery.js';
 import { commands } from './discord-commands.js';
 import { DiscordUI } from './discord-ui.js';
+import { MemoryIndex } from './embedding.js';
 import { GitHub, GitHubReader } from './github.js';
 import { listenMcp, version } from './mcp.js';
 import { hash } from './model.js';
@@ -35,6 +36,7 @@ async function main() {
   const abort = new AbortController();
   const store = new Store(paths.dbPath);
   const melo = new MeloService(config, store);
+  if (config.embedding) melo.memoryIndex = new MemoryIndex(store, config.embedding, log);
   const github = new GitHub(githubToken, fetch, abort.signal);
   const reader = new GitHubReader(melo, github);
   const discord = new Client({
@@ -135,6 +137,9 @@ async function main() {
         if (!config.discordDeliveryEnabled || !registered || !discord.isReady()) return;
         await delivery.outbox(stopping);
         if (!stopping()) await delivery.dashboard();
+      }),
+      repeat('embedding_loop_failed', 5000, async () => {
+        while (!stopping() && await melo.memoryIndex?.tick()) await wait(200);
       }),
       repeat('sqlite_retention_failed', 3_600_000, () => store.prune(melo.now(), config.retentionDays)),
     ]);

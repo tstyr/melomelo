@@ -4,6 +4,7 @@ import { projectId, repoKey, repositoryUrl } from './config.js';
 import type { Config, Person, Project } from './config.js';
 import { UserError, agent, branch, handoffSchema, hash, numericId, prUrl, requestId, safeText, scope, stateLabel, summary, utc } from './model.js';
 import type { Handoff, HandoffFields, Notice, Work, WorkState } from './model.js';
+import type { MemoryIndex } from './embedding.js';
 import { Store } from './storage.js';
 
 export const startInput = z.strictObject({
@@ -48,6 +49,8 @@ function canonical(value: unknown): string {
 }
 
 export class MeloService {
+  /** Set only when a local embedding server is configured. */
+  memoryIndex?: MemoryIndex;
   constructor(readonly config: Config, readonly store: Store, readonly now = utc) {}
 
   actor(id: string): Person {

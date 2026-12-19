@@ -10,8 +10,8 @@ import { z } from 'zod';
 import { digest, projectId } from './config.js';
 import { buildRef, commitRef, pullSections } from './github.js';
 import type { GitHubReader } from './github.js';
-import { SharedMemory, archiveMemoryInput, getMemoryInput, memoryHistoryInput, reviseMemoryInput,
-  saveMemoryInput, searchMemoryInput, sharedContextInput } from './memory.js';
+import { SharedMemory, archiveMemoryInput, getMemoryInput, linkMemoryInput, memoryHistoryInput, reviseMemoryInput,
+  saveMemoryInput, searchMemoryInput, sharedContextInput, verifyMemoryInput } from './memory.js';
 import type { ErrorCode } from './model.js';
 import { UserError, hash, issueFilters, limit, numericId, page, prFilters } from './model.js';
 import { Sessions, getSessionInput, listSessionsInput, syncSessionInput } from './sessions.js';
@@ -20,7 +20,7 @@ import { schemaVersion } from './storage.js';
 
 export const version = '0.1.0-alpha.4';
 /** Optional abilities a client can check before using newer tools against an older server. */
-export const features = ['structured_errors', 'github_details', 'github_conditional_requests', 'github_webhook', 'sessions'] as const;
+export const features = ['structured_errors', 'github_details', 'github_conditional_requests', 'github_webhook', 'sessions', 'memory_ranking', 'memory_verification'] as const;
 const started = new Date().toISOString();
 type ReportAction = 'progress' | 'block' | 'review' | 'pause' | 'finish';
 
@@ -188,9 +188,9 @@ export function mcpFor(actor: string, reader: GitHubReader, onFailure: () => voi
     async input => await sessions.get(actor, input));
   register('sync_session', '自分のセッションの現在の状態を記録する。通常はローカルエージェントが送信。sequence は送信ごとに増やす',
     syncSessionInput, async input => await sessions.sync(actor, input), true);
-  register('get_shared_context', '作業開始前にプロジェクトの最新共有メモリ、作業、引き継ぎを取得', sharedContextInput,
+  register('get_shared_context', '作業開始前に共有メモリ、作業、引き継ぎを取得。task・issue・branch・files を渡すと関連度順、max_tokens で量を制限', sharedContextInput,
     async input => await memory.context(actor, input));
-  register('search_memory', '分類とタグで絞り込める共有メモリの全文検索。既定では現在有効な版の概要を返す', searchMemoryInput,
+  register('search_memory', '分類、タグ、Issue、ファイルで絞り込める共有メモリの検索。関連度順で、確度と更新日時を含む概要を返す', searchMemoryInput,
     async input => await memory.search(actor, input));
   register('get_memory', '共有メモリの全文を特定の ID と任意の版番号で取得', getMemoryInput,
     async input => await memory.get(actor, input));
@@ -200,8 +200,12 @@ export function mcpFor(actor: string, reader: GitHubReader, onFailure: () => voi
     async input => await memory.save(actor, input), true);
   register('revise_memory', '確認済みの版を指定して新しい版を追記する。既存の版は履歴に残る', reviseMemoryInput,
     async input => await memory.revise(actor, input), true);
-  register('archive_memory', '理由を付けて共有メモリを保管済みにする。履歴は参照できる', archiveMemoryInput,
+  register('archive_memory', '理由を付けて共有メモリを保管済みにする。superseded_by で置き換え先を示す。履歴は参照できる', archiveMemoryInput,
     async input => await memory.archive(actor, input), true);
+  register('verify_memory', '共有メモリの特定の版を現状と照合した結果を記録する。内容は変更しない', verifyMemoryInput,
+    async input => await memory.verify(actor, input), true);
+  register('link_memory', '共有メモリ同士の関連または矛盾を記録する。remove で解除', linkMemoryInput,
+    async input => await memory.link(actor, input), true);
   // The SDK would answer invalid input before the tool runs. One path gives every failure the same structure.
   server.server.setRequestHandler(CallToolRequestSchema, async request => {
     const call = calls.get(request.params.name);
