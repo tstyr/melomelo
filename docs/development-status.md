@@ -24,6 +24,7 @@
 | 2 | `feature/github-context` | Phase 1。GitHub の詳細、条件付きリクエスト、Webhook、構造化エラー | 実装・テスト済み |
 | 3 | `feature/session-management` | Phase 2。セッション共有、ローカルエージェント、フック | 実装・テスト済み。実クライアントからのフック起動は未検証 |
 | 4 | `feature/smart-memory` | Phase 3。関連度順の共有メモリ、確度、任意の意味検索 | 実装・テスト済み。意味検索は代役のサーバーだけで確認 |
+| 5 | `feature/collaboration` | Phase 4。競合検出、タスク、依頼、引き継ぎ候補 | 実装・テスト済み |
 
 ## 検証の記録
 
@@ -34,5 +35,6 @@
 | Phase 1 | 同上 | 39件成功。公開リポジトリに対する匿名の読み取りで詳細取得、次ページ、304 を確認 |
 | Phase 2 | 同上 | Node.js 43件、.NET 75項目が成功。Windows 同梱の OpenSSH サーバーをローカルホスト限定で起動し、SSH 検査4項目と、配布形式の `melo-agent` による開始・テスト結果・終了の報告を確認 |
 | Phase 3 | 同上 | Node.js 50件成功。意味検索は分野を数値化するだけの代役サーバーで確認し、実モデルは未使用 |
+| Phase 4 | 同上 | Node.js 57件成功 |
 
 未検証: Linux での実行、GitHub からの実際の Webhook 配信、本番の Discord と SSH。

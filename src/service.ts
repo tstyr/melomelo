@@ -6,11 +6,12 @@ import { UserError, agent, branch, handoffSchema, hash, numericId, prUrl, reques
 import type { Handoff, HandoffFields, Notice, Work, WorkState } from './model.js';
 import type { MemoryIndex } from './embedding.js';
 import { Store } from './storage.js';
+import { beginTask } from './tasks.js';
 
 export const startInput = z.strictObject({
   project_id: projectId, title: safeText(160), agent,
   issue: numericId.optional(), branch: branch.optional(), scope: scope.optional(),
-  category: safeText(40).optional(), request_id: requestId.optional(),
+  category: safeText(40).optional(), task_id: numericId.optional(), request_id: requestId.optional(),
 });
 export const reportInput = z.strictObject({ work_id: numericId, summary, request_id: requestId.optional() });
 export const progressInput = reportInput.extend({ completed: summary.optional(), remaining: summary.optional() });
@@ -180,10 +181,11 @@ export class MeloService {
         if (reasons.length) warnings.push({ work_id: existing.id, reasons });
       }
       const inserted = this.store.db.prepare(`INSERT INTO work
-        (project_id,actor_id,title,agent,issue,branch,scope,status,started_at,updated_at,category)
-        VALUES (?,?,?,?,?,?,?,'active',?,?,?) RETURNING *`).get(project.id, actorId, input.title, input.agent,
-        input.issue ?? null, input.branch ?? null, JSON.stringify(paths), time, time, input.category ?? null);
+        (project_id,actor_id,title,agent,issue,branch,scope,status,started_at,updated_at,category,task_id)
+        VALUES (?,?,?,?,?,?,?,'active',?,?,?,(SELECT id FROM tasks WHERE id=? AND project_id=?)) RETURNING *`).get(project.id, actorId, input.title, input.agent,
+        input.issue ?? null, input.branch ?? null, JSON.stringify(paths), time, time, input.category ?? null, input.task_id ?? null, project.id);
       const work = decodeWork(inserted!);
+      if (input.task_id) beginTask(this, actorId, project, input.task_id, time);
       this.workNotice(project, work, '作業開始', time, 'work-start-' + work.id, input.title);
       return { result: { work, warnings, overlap_limit: '共有された Issue・ブランチ・作業範囲のみ照合します' }, objectId: work.id };
     });

@@ -10,6 +10,8 @@
 - `melo-agent`, an optional local agent with hook adapters for Claude Code and Codex. It is installed only in the scope the user picks.
 - Task-aware `get_shared_context` with a token budget, ranked `search_memory`, importance, source, verification, contradictions and replaced specifications. SQLite schema 6.
 - Optional meaning search through an embedding server on the same machine. Full text search keeps working without it.
+- Conflict detection from real Git changes (`check_conflicts`) with lines, declarations, dependencies, migrations and shared settings. Discord notices are off by default.
+- Shared tasks with dependencies, subtasks and history, stored requests between developers, handovers that need acceptance, and `draft_handoff`. SQLite schema 7.
 - The MCP bridge exits when melo closes the connection. It could previously hang on Windows after a rejected credential.
 
 ## 0.1.0-alpha.4 · Candidate

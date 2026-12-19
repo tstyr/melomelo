@@ -84,7 +84,7 @@ export type Work = {
   id: number; project_id: string; actor_id: string; title: string; agent: z.infer<typeof agent>;
   issue: number | null; branch: string | null; scope: string[]; status: WorkState;
   started_at: string; updated_at: string; summary: string | null; category: string | null;
-  completed: string | null; remaining: string | null; pr_url: string | null;
+  completed: string | null; remaining: string | null; pr_url: string | null; task_id?: number | null;
 };
 export type Handoff = { id: number; work_id: number; project_id: string; author_id: string; created_at: string } & HandoffFields;
 

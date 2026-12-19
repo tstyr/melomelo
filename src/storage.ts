@@ -163,6 +163,38 @@ const migrations = [
     memory_id INTEGER PRIMARY KEY REFERENCES memory_entries(id), revision INTEGER NOT NULL, model TEXT NOT NULL, vector BLOB NOT NULL
   );
   `,
+  `
+  CREATE TABLE tasks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, project_id TEXT NOT NULL REFERENCES projects(id), parent_id INTEGER REFERENCES tasks(id),
+    title TEXT NOT NULL, description TEXT,
+    status TEXT NOT NULL CHECK (status IN ('open','in_progress','blocked','review','done','cancelled')),
+    priority INTEGER NOT NULL CHECK (priority BETWEEN 1 AND 4), creator_id TEXT NOT NULL REFERENCES people(id),
+    assignee_id TEXT REFERENCES people(id), issue INTEGER, pull_request INTEGER, branch TEXT,
+    version INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, CHECK (parent_id IS NULL OR parent_id<>id)
+  );
+  CREATE INDEX tasks_project ON tasks(project_id,status,priority DESC,updated_at DESC);
+  CREATE INDEX tasks_parent ON tasks(parent_id) WHERE parent_id IS NOT NULL;
+  CREATE TABLE task_dependencies (
+    task_id INTEGER NOT NULL REFERENCES tasks(id), depends_on INTEGER NOT NULL REFERENCES tasks(id),
+    PRIMARY KEY (task_id,depends_on), CHECK (task_id<>depends_on)
+  ) WITHOUT ROWID;
+  CREATE TABLE task_events (
+    id INTEGER PRIMARY KEY, task_id INTEGER NOT NULL REFERENCES tasks(id), actor_id TEXT NOT NULL REFERENCES people(id),
+    kind TEXT NOT NULL, data TEXT NOT NULL, created_at TEXT NOT NULL
+  );
+  CREATE INDEX task_events_task ON task_events(task_id,id);
+  CREATE TABLE collaboration_requests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, project_id TEXT NOT NULL REFERENCES projects(id), task_id INTEGER REFERENCES tasks(id),
+    handoff_id INTEGER REFERENCES handoffs(id), from_id TEXT NOT NULL REFERENCES people(id), to_id TEXT NOT NULL REFERENCES people(id),
+    kind TEXT NOT NULL CHECK (kind IN ('question','review','handover','action')), body TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('pending','accepted','declined','answered','cancelled')), response TEXT,
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+  );
+  CREATE INDEX collaboration_requests_to ON collaboration_requests(project_id,to_id,status,id);
+  CREATE INDEX collaboration_requests_from ON collaboration_requests(project_id,from_id,status,id);
+  ALTER TABLE work ADD COLUMN task_id INTEGER REFERENCES tasks(id);
+  CREATE INDEX work_task ON work(task_id) WHERE task_id IS NOT NULL;
+  `,
 ];
 export const schemaVersion = migrations.length;
 

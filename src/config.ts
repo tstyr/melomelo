@@ -29,6 +29,7 @@ const project = z.strictObject({
   aiLogChannelId: snowflake.optional(),
   notifyUpdates: z.boolean().default(false),
   notifySuccessfulRuns: z.boolean().default(false),
+  notifyConflicts: z.boolean().default(false),
   notifications: z.array(z.enum(notifications)).default([...notifications]),
 });
 export type Project = z.infer<typeof project>;
