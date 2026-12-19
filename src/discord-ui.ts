@@ -7,6 +7,7 @@ import type {
 import { z } from 'zod';
 import { repositoryUrl } from './config.js';
 import type { GitHubReader, Run } from './github.js';
+import { SharedMemory, memoryCategoryKey, memoryLabels } from './memory.js';
 import { Workflows, version } from './mcp.js';
 import { UserError, stateLabel } from './model.js';
 import type { Handoff } from './model.js';
@@ -21,6 +22,7 @@ const help = [
   '/issues、/prs、/build で GitHub を照会できます。',
   '/work start で作業 ID を発行し、progress、block、review、pause、done で報告します。',
   '/handoff save で引き継ぎ、/handoff show で全文を確認できます。',
+  '/memory context、/memory search、/memory show で共有メモリを取得し、/memory save で登録します。',
   '/status で接続と同期の状態を確認できます。',
 ].join('\n');
 
@@ -57,19 +59,32 @@ const handoffFields = [
   ['changed', '変更箇所'], ['completed', '完了事項'], ['remaining', '未完了事項'],
   ['tests_reported', 'テスト結果（実行者の報告）'], ['known_issues', '既知の問題'],
 ] as const;
-type ModalData = {
-  actor: string; expires: number; work_id: number;
+const memoryFields = [
+  { key: 'title', label: '表題', max: 160, required: true, style: TextInputStyle.Short },
+  { key: 'summary', label: '概要', max: 280, required: true, style: TextInputStyle.Paragraph },
+  { key: 'body', label: '本文', max: 3000, required: true, style: TextInputStyle.Paragraph },
+  { key: 'rationale', label: '理由（設計判断では必須）', max: 800, required: false, style: TextInputStyle.Paragraph },
+  { key: 'tags', label: 'タグ（カンマ区切り）', max: 280, required: false, style: TextInputStyle.Short },
+] as const;
+type Form = {
+  kind: 'handoff'; work_id: number;
   handoff: Pick<Handoff, 'summary' | 'next' | 'branch' | 'commit' | 'issue' | 'pr_url'>;
+} | {
+  kind: 'memory'; project_id: string; category: string;
+  work_id?: number; handoff_id?: number; issue: number | null; pr: number | null;
 };
+type ModalData = { actor: string; expires: number; form: Form };
 
 export class DiscordUI {
   private readonly work: Workflows;
+  private readonly memory: SharedMemory;
   private readonly formatter: Intl.DateTimeFormat;
   private readonly modals = new Map<string, ModalData>();
 
   constructor(readonly reader: GitHubReader, readonly connected: () => boolean, readonly started: number,
     readonly onFailure: () => void) {
     this.work = new Workflows(reader);
+    this.memory = new SharedMemory(reader);
     this.formatter = new Intl.DateTimeFormat('ja-JP', {
       timeZone: reader.melo.config.timeZone, dateStyle: 'short', timeStyle: 'medium',
     });
@@ -88,8 +103,12 @@ export class DiscordUI {
         await this.openHandoff(interaction, user.discordId);
         return;
       }
+      if (interaction.isChatInputCommand() && interaction.commandName === 'memory' && interaction.options.getSubcommand() === 'save') {
+        await this.openMemory(interaction, user.discordId);
+        return;
+      }
       await interaction.deferReply({ flags: ephemeral });
-      const text = interaction.isModalSubmit() ? await this.saveHandoff(interaction, user.discordId)
+      const text = interaction.isModalSubmit() ? await this.submitForm(interaction, user.discordId)
         : await this.execute(interaction, user.discordId);
       await respond(interaction, text);
     } catch (error) {
@@ -118,36 +137,75 @@ export class DiscordUI {
     }
   }
 
-  private async openHandoff(target: ChatInputCommandInteraction, actor: string) {
+  private async showForm(target: ChatInputCommandInteraction, actor: string, form: Form, modal: ModalBuilder) {
     const now = Date.now();
     for (const [id, pending] of this.modals) if (pending.expires < now) this.modals.delete(id);
     if (this.modals.size >= 50) throw new UserError('入力フォームが混み合っています。時間をおいて実行してください');
+    const id = 'melo:' + form.kind + ':' + target.id;
+    this.modals.set(id, { actor, expires: now + 900_000, form });
+    try { await target.showModal(modal.setCustomId(id)); }
+    catch (error) { this.modals.delete(id); throw error; }
+  }
+
+  private async openHandoff(target: ChatInputCommandInteraction, actor: string) {
     const opts = target.options;
-    const id = 'melo:handoff:' + target.id;
-    const modal = new ModalBuilder().setTitle('melo · 引き継ぎ').setCustomId(id);
+    const modal = new ModalBuilder().setTitle('melo · 引き継ぎ');
     for (const [key, label] of handoffFields) {
       modal.addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(
         new TextInputBuilder().setCustomId(key).setLabel(label).setMaxLength(1200).setRequired(true).setStyle(TextInputStyle.Paragraph)));
     }
-    this.modals.set(id, {
-      actor, expires: now + 900_000, work_id: opts.getInteger('id', true),
+    await this.showForm(target, actor, {
+      kind: 'handoff', work_id: opts.getInteger('id', true),
       handoff: {
         summary: opts.getString('summary', true), next: opts.getString('next', true),
         branch: opts.getString('branch') ?? undefined, commit: opts.getString('commit') ?? undefined,
         issue: opts.getInteger('issue') ?? undefined, pr_url: opts.getString('pr') ?? undefined,
       },
-    });
-    await target.showModal(modal);
+    }, modal);
   }
 
-  private async saveHandoff(target: ModalSubmitInteraction, actor: string) {
+  private async openMemory(target: ChatInputCommandInteraction, actor: string) {
+    const opts = target.options;
+    const project = this.reader.melo.project(actor, opts.getString('project', true));
+    const category = memoryCategoryKey.parse(opts.getString('category', true));
+    const modal = new ModalBuilder().setTitle('melo · ' + memoryLabels[category]);
+    for (const field of memoryFields) {
+      modal.addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(new TextInputBuilder()
+        .setCustomId(field.key).setLabel(field.label).setMaxLength(field.max).setRequired(field.required).setStyle(field.style)));
+    }
+    await this.showForm(target, actor, {
+      kind: 'memory', project_id: project.id, category, work_id: opts.getInteger('work') ?? undefined,
+      handoff_id: opts.getInteger('handoff') ?? undefined, issue: opts.getInteger('issue'), pr: opts.getInteger('pr'),
+    }, modal);
+  }
+
+  private async submitForm(target: ModalSubmitInteraction, actor: string) {
     const pending = this.modals.get(target.customId);
     if (!pending || pending.actor !== actor || pending.expires < Date.now()) {
-      throw new UserError('フォームの有効期限が切れました。/handoff save を再実行してください');
+      throw new UserError('フォームを確認できません。保存コマンドを再実行してください');
+    }
+    const form = pending.form;
+    if (form.kind === 'memory') {
+      const fields = target.fields;
+      const result = await this.memory.save(actor, {
+        project_id: form.project_id, category: form.category, request_id: target.id,
+        entry: {
+          title: fields.getTextInputValue('title'), summary: fields.getTextInputValue('summary'), body: fields.getTextInputValue('body'),
+          rationale: fields.getTextInputValue('rationale').trim() || undefined,
+          tags: fields.getTextInputValue('tags').split(/[,、]/u).map(value => value.trim()).filter(Boolean),
+          work_id: form.work_id, handoff_id: form.handoff_id,
+          github_refs: [
+            ...(form.issue === null ? [] : [{ kind: 'issue', number: form.issue }]),
+            ...(form.pr === null ? [] : [{ kind: 'pull_request', number: form.pr }]),
+          ],
+        },
+      });
+      this.modals.delete(target.customId);
+      return '共有メモリ #' + result.memory_id + ' · 版 ' + result.revision + ' を保存しました';
     }
     const fields = Object.fromEntries(handoffFields.map(([key]) => [key, target.fields.getTextInputValue(key)]));
-    const handoff = await this.work.save(actor, { work_id: pending.work_id, request_id: target.id,
-      structured_handoff: { ...pending.handoff, ...fields } });
+    const handoff = await this.work.save(actor, { work_id: form.work_id, request_id: target.id,
+      structured_handoff: { ...form.handoff, ...fields } });
     this.modals.delete(target.customId);
     return '引き継ぎ #' + handoff.id + ' を保存しました';
   }
@@ -235,7 +293,52 @@ export class DiscordUI {
         if (sub === 'list') return melo.listHandoffs(actor, (await project()).id, 10, page)
           .map(item => '#' + String(item.id) + ' · ' + md(item.summary, 180) + ' · ' + this.format(String(item.created_at))).join('\n');
         return this.handoffText(await this.work.handoff(actor, id()));
+      case 'memory':
+        return await this.memoryText(command, actor);
       default: throw new UserError('melo のコマンドを確認してください');
+    }
+  }
+
+  private async memoryText(command: ChatInputCommandInteraction, actor: string) {
+    const opts = command.options;
+    const project_id = opts.getString('project', true);
+    const summary = (item: { memory_id: number; latest_revision: number; title: string; summary: string;
+      category: keyof typeof memoryLabels }) =>
+      '#' + item.memory_id + ' · 版 ' + item.latest_revision + ' · ' + memoryLabels[item.category]
+        + ' · ' + md(item.title, 160) + '\n' + md(item.summary, 200);
+    switch (opts.getSubcommand()) {
+      case 'context': {
+        const data = await this.memory.context(actor, { project_id });
+        return [
+          '現在有効な共有メモリ · ' + project_id,
+          ...(data.memory.length ? data.memory.map(summary) : ['共有メモリはありません']),
+          '進行中の作業 ' + data.active_work_total + ' 件',
+          ...data.active_work.map(item => '#' + item.id + ' · ' + stateLabel[item.status] + ' · ' + md(item.title, 100)),
+          ...data.recent_handoffs.map(item => '引き継ぎ #' + item.id + ' · ' + md(item.summary, 120)),
+        ].join('\n');
+      }
+      case 'search': {
+        const data = await this.memory.search(actor, {
+          project_id, query: opts.getString('query') ?? undefined,
+          category: opts.getString('category') ?? undefined, page: opts.getInteger('page') ?? undefined,
+        });
+        return [...data.items.map(summary), data.next_page ? '次のページ ' + data.next_page : ''].filter(Boolean).join('\n');
+      }
+      default: {
+        const item = await this.memory.get(actor, {
+          project_id, memory_id: opts.getInteger('id', true), revision: opts.getInteger('revision') ?? undefined,
+        });
+        return [
+          '共有メモリ #' + item.memory_id + ' · ' + memoryLabels[item.category],
+          '版 ' + item.revision + ' / 最新 ' + item.latest_revision + ' · '
+            + (item.latest_status === 'archived' ? '保管済み' : item.is_latest ? '有効' : '旧版'),
+          md(item.title), md(item.summary), md(item.body, 6000), item.rationale && '理由\n' + md(item.rationale),
+          item.archive_reason && '保管理由\n' + md(item.archive_reason),
+          item.tags.length ? 'タグ ' + item.tags.map(value => md(value)).join(', ') : '',
+          item.work_id && '作業 #' + item.work_id, item.handoff_id && '引き継ぎ #' + item.handoff_id,
+          ...item.github_refs.map(ref => '<' + ref.url + '>'),
+        ].filter(Boolean).join('\n\n');
+      }
     }
   }
 

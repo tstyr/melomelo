@@ -115,8 +115,9 @@ export class MeloService {
     throw new UserError('作業を参照または更新できません');
   }
 
-  private change<T>(actorId: string, project: Project, action: string, input: { request_id?: string },
+  change<T>(actorId: string, project: Project, action: string, input: { request_id?: string },
     apply: (time: string) => { result: T; objectId: number }) {
+    this.project(actorId, project.id);
     return this.store.transaction(() => {
       const key = input.request_id;
       const fingerprint = key && hash(canonical({ action, input }));
