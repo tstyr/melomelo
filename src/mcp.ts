@@ -13,7 +13,7 @@ import { SharedMemory, archiveMemoryInput, getMemoryInput, memoryHistoryInput, r
 import { UserError, hash, issueFilters, limit, numericId, page, prFilters } from './model.js';
 import { progressInput, reportInput, reviewInput, saveHandoffInput, startInput } from './service.js';
 
-export const version = '0.1.0-alpha.3';
+export const version = '0.1.0-alpha.4';
 type ReportAction = 'progress' | 'block' | 'review' | 'pause' | 'finish';
 
 export class Workflows {

@@ -1,6 +1,8 @@
-# melo v0.1.0-alpha.3
+# melo v0.1.0-alpha.4
 
-melo は Discord と GitHub をつなぎ、2人の開発者が作業状況・引き継ぎ・共有メモリを利用するための Bot です。Midnight Atelier の既存チャンネルを ID で指定します。Discord の操作と Codex・Claude Code の MCP は、同じ Linux 上の SQLite を参照します。必要な外部接続は Discord、GitHub、既存の SSH 経路です。
+melo は Discord と GitHub をつなぎ、チームの作業状況、引き継ぎ、共有メモリを管理する Bot です。Discord サーバー、チャンネル、GitHub リポジトリは設定で指定します。Discord と Codex・Claude Code の MCP は、同じ Linux 上の SQLite を参照します。
+
+melo Connect は Windows 上で SSH 鍵、参加申請、ローカル AI クライアントの登録を案内するセットアップアプリです。接続先やプロジェクトはワークスペースごとに指定します。[日本語セットアップ](connect/README.ja.md) · [English setup](connect/README.md)
 
 ## ローカルでビルド・テスト
 

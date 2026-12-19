@@ -101,7 +101,20 @@ const migrations = [
   ) WITHOUT ROWID;
   CREATE VIRTUAL TABLE memory_fts USING fts5(text, tokenize='trigram');
   `,
+  `
+  CREATE TABLE invitations (
+    id TEXT PRIMARY KEY, code_hash TEXT NOT NULL UNIQUE,
+    project_id TEXT NOT NULL REFERENCES projects(id), discord_id TEXT NOT NULL, github_login TEXT NOT NULL,
+    permission TEXT NOT NULL CHECK(permission IN ('reader','contributor')),
+    state TEXT NOT NULL CHECK(state IN ('issued','requested','approved','active','revoked')),
+    public_key TEXT, created_by TEXT NOT NULL REFERENCES people(id), approved_by TEXT REFERENCES people(id),
+    created_at TEXT NOT NULL, expires_at TEXT NOT NULL
+  );
+  CREATE INDEX invitations_member ON invitations(project_id,discord_id,state);
+  CREATE UNIQUE INDEX invitations_active ON invitations(project_id,discord_id) WHERE state='active';
+  `,
 ];
+export const schemaVersion = migrations.length;
 
 export type SyncState = {
   cursor: string | null; baseline_at: string | null; synced_at: string | null; error: string | null; failures: number; next_at: string | null;
@@ -164,6 +177,12 @@ export class Store {
         for (const id of project.members) this.db.prepare('INSERT INTO memberships VALUES (?, ?)').run(project.id, id);
       }
     });
+  }
+
+  invitationPermission(project: string, actor: string): 'reader' | 'contributor' | undefined {
+    const grant = this.db.prepare("SELECT permission FROM invitations WHERE project_id=? AND discord_id=? AND state='active'")
+      .get(project, actor);
+    return grant?.permission as 'reader' | 'contributor' | undefined;
   }
 
   getSync(id: string): SyncState {
@@ -243,6 +262,7 @@ export class Store {
         this.db.prepare('DELETE FROM ' + table + ' WHERE created_at<?').run(before);
       }
       this.db.prepare("DELETE FROM snapshots WHERE state NOT IN ('open','in_progress','queued') AND updated_at<?").run(before);
+      this.db.prepare("DELETE FROM settings WHERE name GLOB 'invite-attempt:*' AND json_extract(data,'$.until')<=?").run(now);
     });
   }
 }

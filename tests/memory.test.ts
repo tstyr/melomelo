@@ -140,7 +140,7 @@ test('alpha.1 の SQLite を移行して既存作業と引き継ぎを読み、F
     } finally { legacy.close(); }
     migrated = new Store(path);
     migrated.configure(f.config);
-    assert.equal(migrated.db.prepare('PRAGMA user_version').get()?.user_version, 2);
+    assert.equal(migrated.db.prepare('PRAGMA user_version').get()?.user_version, 3);
     const service = new MeloService(f.config, migrated, f.clock.now);
     const memory = new SharedMemory(new GitHubReader(service, f.github));
     assert.equal((await memory.context(alice, alpha)).recent_handoffs[0]?.id, 9);

@@ -29,6 +29,11 @@ if [[ "$previous" == "$candidate" ]]; then
   printf '%s\n' 'The validated candidate is already selected.'
   exit 0
 fi
+mode=$(runuser -u melo -- "$node" "$candidate/dist/src/admin.js" upgrade-mode /var/lib/melo/melo.sqlite)
+if [[ "$mode" != compatible ]]; then
+  printf '%s\n' 'This update changes the SQLite schema. Use the documented maintenance upgrade and retain the previous snapshot.' >&2
+  exit 1
+fi
 systemctl start melo-backup.service
 staging=$(mktemp -d /opt/melo/.switch.XXXXXXXX)
 replacing=false

@@ -250,6 +250,29 @@ test('Discord ダッシュボードの無変更時は編集せず、削除を検
   } finally { f.store.db.close(); }
 });
 
+test('自動投稿停止中も作業と GitHub 同期を利用でき、既存キューを配信しない', async () => {
+  const f = fixture();
+  try {
+    f.store.enqueue('alpha', 'issue', 'before-pause', { title: 'Before pause' }, f.clock.now());
+    f.config.discordDeliveryEnabled = false;
+    const fail = async (): Promise<never> => assert.fail('Discord delivery must not be invoked');
+    const delivery = new Delivery(f.reader, { audience: fail, send: fail, edit: fail, exists: fail }, quiet);
+    const sync = new GitHubSync(f.melo, f.github, quiet);
+    await sync.sync(f.project);
+    f.clock.advance(185);
+    f.cases.issues.push(makeIssue(3, delta(80), 'open', delta(80)));
+    await sync.sync(f.project);
+    const work = f.melo.start(alice, { project_id: 'alpha', title: 'Fixture', agent: '手動' }).work;
+    const saved = f.melo.saveHandoff(alice, { work_id: work.id, structured_handoff: handoff });
+    assert.equal(saved.work_id, work.id);
+    assert.equal(f.store.pending(), 1);
+    assert.ok(f.store.snapshot('alpha', 'issue', '3'));
+    await delivery.outbox();
+    await delivery.dashboard();
+    assert.equal(f.store.pending(), 1);
+  } finally { f.store.db.close(); }
+});
+
 test('Discord 応答喪失の再試行は同じ nonce と通知内容を使う', async () => {
   const f = fixture();
   try {

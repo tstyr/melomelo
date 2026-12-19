@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>melo-connect</AssemblyName>
+    <RootNamespace>Melo.Connect</RootNamespace>
+    <Version>0.1.0-alpha.4</Version>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Melo.Connect.Core/Melo.Connect.Core.csproj" />
+  </ItemGroup>
+</Project>

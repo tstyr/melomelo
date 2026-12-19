@@ -16,4 +16,6 @@ MCP は OpenSSH の固定コマンドで接続します。melo は Linux の Uni
 
 ## クライアントの範囲
 
-Windows、Linux、macOS のローカル Codex CLI、Claude Code は、端末の SSH から接続します。他の MCP クライアントもローカル STDIO の起動と同じ SSH 経路があれば利用できます。Codex Cloud の環境でローカル資格情報や Tailnet を共有できるかは未検証です。Cloud は実行環境とネットワーク設定が別なので、ローカル登録だけで自宅へ到達すると仮定しません。[Codex Cloud のネットワーク設定](https://developers.openai.com/codex/cloud/internet-access)
+Windows、Linux、macOS のローカル Codex CLI、Claude Code は、端末の SSH から接続します。他の MCP クライアントもローカル STDIO の起動と同じ SSH 経路があれば利用できます。
+
+Codex Cloud のローカル SSH 設定・鍵・VPN は端末から引き継がれません。Tailscale 接続が利用可能なクラウド環境では、別の承認済み VPN ID とサービス資格情報で TCP に接続する経路が公式に案内されています。クラウド側の HTTP CONNECT プロキシ経由の SSH 到達性、melo の認可、利用環境の費用は今回未検証です。現在の本番導入は承認されたローカル AI 端末だけを対象にします。[Codex の実行場所](https://learn.chatgpt.com/docs/environments/modes) · [クラウドのプライベートネットワーク](https://learn.chatgpt.com/docs/environments/cloud-environments#private-networking-vpn)

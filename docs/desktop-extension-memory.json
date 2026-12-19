@@ -2,61 +2,61 @@
   {
     "project_id": "desktop-extension",
     "category": "specification",
-    "request_id": "desktop-20261217-spec",
+    "request_id": "desktop-b7801e6-spec",
     "entry": {
       "title": "DesktopExtension の目的と対象",
       "summary": "Windows 11 の標準操作を維持しつつ、ネイティブのバー、Dock、壁紙、操作パネルでデスクトップを拡張する。",
-      "body": "Explorer、DWM、Snap、Alt+Tab、Win キー操作を維持する。仕様の要求一覧はコードの実装状況と区別し、変更前に GitHub の現行仕様と Issue を照合する。出典は main の README.md、docs/specification.md、docs/requirements.md。",
-      "tags": ["desktop-bootstrap-20261217", "windows"],
-      "github_refs": [{"kind": "commit", "sha": "33814e58683c49d23e07fbd1e0df7dd842650552"}]
+      "body": "C++20 と Win32 が基本。Explorer、DWM、Snap、Alt+Tab、Win キー操作を維持する。仕様の要求、実装、検証結果は現行コードと Issue を照合する。出典は main b7801e6 の AGENTS.md、README.md、docs/specification.md。",
+      "tags": ["desktop-main-b7801e6", "windows"],
+      "github_refs": [{"kind": "commit", "sha": "b7801e635702e1b4397c4ba9977c6e5ba22d657c"}]
     }
   },
   {
     "project_id": "desktop-extension",
     "category": "design_policy",
-    "request_id": "desktop-20261217-design",
+    "request_id": "desktop-b7801e6-design",
     "entry": {
       "title": "ネイティブ構成、Windows 標準操作と UI の方針",
       "summary": "C++20 / Win32 を中心に、上部の一体型カプセル、Dock、ガラス質感、可読性と標準デスクトップ操作を重視する。",
-      "body": "Explorer と標準タスクバーの復旧経路を維持する。UI の基準は repo の design、alpha4-rendering と検証資料。同じ DPI・同じ設定で比較し、OS やデバイス差へのフォールバックを確認する。軽量性はテスト条件込みで評価する。alpha.4 のアイドル目標は PWS 30 MB 以下、CPU 平均 0.1% 以下。実測は別の検証記録を参照する。",
-      "tags": ["desktop-bootstrap-20261217", "architecture", "ui"],
-      "github_refs": [{"kind": "commit", "sha": "33814e58683c49d23e07fbd1e0df7dd842650552"}]
+      "body": "App が UI、設定、サービスの接続を担い、設定は version 1。復旧ガードは Explorer の HWND・PID・生成時刻を照合する。現行の目標は本体とガードの PWS 合計30 MB以下、平均CPU 0.1%以下、入力準備1秒以内。比較では設定と DPI を揃える。出典は docs/architecture.md、README.md と alpha.5 統合台帳。",
+      "tags": ["desktop-main-b7801e6", "architecture", "ui"],
+      "github_refs": [{"kind": "commit", "sha": "b7801e635702e1b4397c4ba9977c6e5ba22d657c"}]
     }
   },
   {
     "project_id": "desktop-extension",
     "category": "known_issue",
-    "request_id": "desktop-20261217-issues",
+    "request_id": "desktop-b7801e6-issues",
     "entry": {
-      "title": "alpha.4 の互換性・描画制約と未検証範囲",
-      "summary": "実背景のぼかし・屈折と Dock の下端予約は未実装。混在 DPI、実通知、実ゲーム、Explorer 再起動などの実機検証が残る。",
-      "body": "docs/known-issues.md と docs/alpha4-validation.md の記述を参照する。150% DPI 実画面の確認と他 DPI の形状計算を区別する。実通知の許可・取消・履歴、ゲームと復帰、タスクバー復旧の追加テストは関連 Issue を優先する。",
-      "tags": ["desktop-bootstrap-20261217", "compatibility"],
+      "title": "alpha.5 候補の未検証範囲",
+      "summary": "混在 DPI、別 PC、実ゲームとスリープ、通知権限の取消、Explorer 再起動が引き続き実機検証待ち。",
+      "body": "alpha.5 統合台帳では Windows 11 実機の150% DPI・120 Hz と形状計算を区別している。RDP 固有の表示・復旧、通知履歴、明るさ制御に対応する別ディスプレイも未検証。受け入れ条件は最新の Issue #1、#3、#4、#5、#6 を読む。",
+      "tags": ["desktop-main-b7801e6", "compatibility"],
       "github_refs": [{"kind": "issue", "number": 3}, {"kind": "issue", "number": 4}, {"kind": "issue", "number": 5}, {"kind": "issue", "number": 6}]
     }
   },
   {
     "project_id": "desktop-extension",
     "category": "session_summary",
-    "request_id": "desktop-20261217-validation",
+    "request_id": "desktop-b7801e6-validation",
     "entry": {
-      "title": "2026-12-17 時点の Windows CI と alpha.4 実機記録",
-      "summary": "main 33814e5 の Windows Release CI は成功。alpha.4 の実画面・性能の過去記録と、現在の CI 証拠を区別する。",
-      "body": "CI は Actions run 50034589349。alpha.4 の実機記録は Windows 11 26H2 x64、120 Hz、150% DPI の配布ビルド。カプセル、実メディア、Dock、設定全14ページ、動画の指定全画面時停止とタスクバー復旧を記録。パネルを閉じた40秒の平均は PWS 11.18 MB、12論理CPU全体の平均 0.1364%。PWS 目標は達成、CPU 目標は未達。この測定を alpha.5 の結果として扱わない。",
-      "tags": ["desktop-bootstrap-20261217", "validation", "performance"],
-      "github_refs": [{"kind": "workflow_run", "number": 50034589349}, {"kind": "commit", "sha": "33814e58683c49d23e07fbd1e0df7dd842650552"}]
+      "title": "main b7801e6 の Windows CI と候補版の実機記録",
+      "summary": "main b7801e6 の Windows Release CI は成功。対話実機の観測は統合台帳の候補コミット 3dac270 に対応する。",
+      "body": "GitHub Actions run 50072382697 で b7801e6 の x64 Release と CTest を確認。統合台帳は候補 3dac270 の Windows 11 実機150% DPI・120 Hz にて Release と Debug 各 CTest 5件、設定のリサイズ、通常・明示・強制終了後の復旧、GSMTC のシーク、H.264 再生を記録する。CI 成功や他の候補の結果から未検証の操作まで合格と判断しない。",
+      "tags": ["desktop-main-b7801e6", "validation"],
+      "github_refs": [{"kind": "workflow_run", "number": 50072382697}, {"kind": "commit", "sha": "b7801e635702e1b4397c4ba9977c6e5ba22d657c"}]
     }
   },
   {
     "project_id": "desktop-extension",
     "category": "open_item",
-    "request_id": "desktop-20261217-work",
+    "request_id": "desktop-b7801e6-work",
     "entry": {
       "title": "作業前に照合する DesktopExtension の Issue と作業ブランチ",
-      "summary": "別PCの初回検証、アイドル性能、App の段階分離、設定データ分離と、alpha.5 の統合・共同開発ルールの PR を追跡する。",
-      "body": "2026-12-17 JST の GitHub 閲覧時点。PR #32 は codex/alpha5-integration、PR #10 は chore/github-infrastructure-review。alpha.5 品質監査、性能、設定、レイアウトの既存 PR もある。担当・ブランチ・未完了状態は開始時に GitHub と melo の作業一覧から取り直す。PR の存在を melo 作業開始報告とみなさない。",
-      "tags": ["desktop-bootstrap-20261217", "backlog"],
-      "github_refs": [{"kind": "issue", "number": 1}, {"kind": "issue", "number": 2}, {"kind": "issue", "number": 7}, {"kind": "issue", "number": 8}, {"kind": "pull_request", "number": 10}, {"kind": "pull_request", "number": 32}]
+      "summary": "alpha.5 の統合 PR #32 は main にマージ済み。別 PC、アイドル性能、App の段階分離、設定データ分離の現行課題を追跡する。",
+      "body": "2026-12-17 JST の GitHub 閲覧時点。main は b7801e6。個別の #11〜#14 は開いているが、採用範囲は統合台帳と現行コードを照合する。PR の存在を melo の作業開始報告として扱わない。担当・ブランチ・未完了状態は GitHub と melo の進行中一覧から取り直す。",
+      "tags": ["desktop-main-b7801e6", "backlog"],
+      "github_refs": [{"kind": "issue", "number": 1}, {"kind": "issue", "number": 2}, {"kind": "issue", "number": 7}, {"kind": "issue", "number": 8}, {"kind": "pull_request", "number": 32}]
     }
   }
 ]
