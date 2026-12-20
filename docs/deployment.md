@@ -64,6 +64,7 @@ systemctl --version
 - プロジェクト追加は `projects.json` の `projects` に、一意の ID、所有者、リポジトリ名、利用者、専用 GitHub チャンネル、必要なら専用 AI ログチャンネルを設定します。メンバーは `people` に登録した本人だけを選び、GitHub でもそのリポジトリの閲覧権限を付与します。既存プロジェクトの ID とリポジトリの組み合わせは維持してください。
 - 新しいプロジェクトを選択済みリポジトリに追加した読み取りトークンで、候補設定の `config:check` と preflight を実行します。設定を配置して melo だけを再起動し、メンバーと非メンバーの `list_projects` と `get_shared_context` を確認します。初回同期は記録の比較基準を作り、過去の GitHub イベントの投稿を抑制します。
 - 無効化は `enabled` を `false` に変更して反映します。そのプロジェクトの履歴は SQLite に保持されます。設定と既存プロジェクト ID のリポジトリ対応を維持してください。
+- 特定のプロジェクトの Discord 配信だけを止めるには、`projects[]` の `discordDeliveryEnabled` を `false` にします。Discord の操作コマンド、GitHub 同期、MCP は引き続き利用できます。ダッシュボードの掲載と通知の新規登録が停止し、既存の保留通知は設定の保持期間内で保留されます。配信を再開する前に、保留分と通知先の閲覧者を確認してください。
 - 一時停止は `sudo systemctl stop melo.service`、再開は `sudo systemctl start melo.service` です。`journalctl -u melo.service` と Discord の `/status` で状態を確認します。
 - 新版は別ディレクトリでビルド・テストし、`/opt/melo/releases/RELEASE` に root 所有で配置します。`sudo bash deploy/melo-update.sh /usr/bin/node /opt/melo/releases/RELEASE` は新版で preflight を通し、現在の SQLite をバックアップしてからリンクを切り替えます。MCP ソケットと新プロセスの Discord コマンド登録を確認できない場合は旧版のリンクへ戻します。運用チェックではあらためて GitHub 同期と MCP の取得を確認します。
 - alpha.1 からの起動時に SQLite は自動でスキーマ2に移行します。alpha.2 と alpha.3 は同じスキーマを使うため、通常のリンク切り戻しに DB の入れ替えは必要ありません。alpha.1 へ戻す場合は現時点の DB を退避し、alpha.1 用のバックアップを使います。スキーマ2を開いた旧版は安全のため起動を停止します。alpha.4 より新しい版への移行は [SQLite の移行](migration.md) を参照してください。

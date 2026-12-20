@@ -89,6 +89,8 @@ test('重大な重なりの通知は設定したプロジェクトだけで、�
     assert.deepEqual(app.announce(f.project, mine), { critical: 1, warning: 0 });
     assert.equal(f.store.pending(), 0);
     const notifying = { ...f.project, notifyConflicts: true };
+    assert.deepEqual(app.announce({ ...notifying, discordDeliveryEnabled: false }, mine), { critical: 1, warning: 0 });
+    assert.equal(f.store.pending(), 0);
     app.announce(notifying, mine);
     app.announce(notifying, mine);
     assert.equal(f.store.pending(), 1);

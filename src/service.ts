@@ -209,7 +209,7 @@ export class MeloService {
         WHERE id=? RETURNING *`).get(target, time, input.summary, details.completed ?? null, details.remaining ?? null,
         details.pr_url ?? null, current.id);
       const work = decodeWork(row!);
-      if (action !== 'progress') {
+      if (action !== 'progress' && project.discordDeliveryEnabled) {
         this.store.db.prepare('UPDATE outbox SET due_at=? WHERE project_id=? AND group_key=? AND sent_at IS NULL AND attempts=0 AND due_at>?')
           .run(time, project.id, 'progress:' + work.id, time);
       }
@@ -221,7 +221,7 @@ export class MeloService {
   }
 
   private workNotice(project: Project, work: Work, action: string, time: string, key: string, text: string, group?: string) {
-    if (!this.config.discordDeliveryEnabled) return;
+    if (!this.config.discordDeliveryEnabled || !project.discordDeliveryEnabled) return;
     const person = this.actor(work.actor_id);
     const notice: Notice = {
       title: project.name + ' · ' + action + ' · 作業 #' + work.id,
@@ -245,7 +245,7 @@ export class MeloService {
       const change = this.store.db.prepare('INSERT INTO handoffs(work_id,author_id,data,created_at) VALUES (?,?,?,?)')
         .run(work.id, actorId, JSON.stringify(data), time);
       const id = Number(change.lastInsertRowid);
-      if (this.config.discordDeliveryEnabled) {
+      if (this.config.discordDeliveryEnabled && project.discordDeliveryEnabled) {
         this.store.enqueue(project.id, 'ai', 'handoff-' + id, {
           title: project.name + ' · 引き継ぎ #' + id,
           text: data.summary.slice(0, 280) + '\n/handoff show · 作業 #' + work.id,

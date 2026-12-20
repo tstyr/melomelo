@@ -319,8 +319,12 @@ export class Store {
       VALUES (?,?,?,?,?,?,?)`).run(key, projectId, route, group ?? null, JSON.stringify([notice]), now, due);
   }
 
-  due(now: string, limit: number): OutboxRow[] {
-    const rows = this.db.prepare('SELECT * FROM outbox WHERE sent_at IS NULL AND due_at<=? ORDER BY due_at,id LIMIT ?').all(now, limit);
+  due(now: string, limit: number, pausedProjects: string[]): OutboxRow[] {
+    const exclusions = pausedProjects.length
+      ? ' AND project_id NOT IN (' + pausedProjects.map(() => '?').join(', ') + ')'
+      : '';
+    const rows = this.db.prepare('SELECT * FROM outbox WHERE sent_at IS NULL AND due_at<=?'
+      + exclusions + ' ORDER BY due_at,id LIMIT ?').all(now, ...pausedProjects, limit);
     return rows.map(row => ({ ...row, notices: JSON.parse(String(row.notices)) }) as OutboxRow);
   }
 

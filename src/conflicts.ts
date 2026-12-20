@@ -182,7 +182,7 @@ export class Conflicts {
   announce(project: Project, sessionId: string) {
     const melo = this.reader.melo;
     const items = this.find(project, side => side.session_id === sessionId);
-    if (project.notifyConflicts && melo.config.discordDeliveryEnabled) {
+    if (project.notifyConflicts && melo.config.discordDeliveryEnabled && project.discordDeliveryEnabled) {
       const now = melo.now();
       for (const item of items.filter(item => item.severity === 'critical').slice(0, 3)) {
         const [a, b] = item.sessions;

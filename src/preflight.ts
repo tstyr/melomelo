@@ -56,7 +56,7 @@ async function preflight() {
     const allowAdmin = allowsBotAdministrator(config, user.id);
     check('discord/guild-member', !botAdmin || allowAdmin, botAdmin
       ? (allowAdmin ? '専用 Bot の管理者権限を設定で許可しています' : '専用 Bot の管理者権限が設定で許可されていません') : undefined);
-    const projects = config.projects.filter(project => project.enabled);
+    const projects = config.projects.filter(project => project.enabled && project.discordDeliveryEnabled);
     const ids = new Set(config.commandChannelIds);
     if (config.discordDeliveryEnabled) {
       ids.add(config.dashboardChannelId);
