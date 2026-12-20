@@ -5,7 +5,7 @@ import { Delivery, DiscordPort } from './delivery.js';
 import { commands } from './discord-commands.js';
 import { DiscordUI } from './discord-ui.js';
 import { MemoryIndex } from './embedding.js';
-import { GitHub, GitHubReader } from './github.js';
+import { GitHub, GitHubReader, verifyRepositoryRenames } from './github.js';
 import { listenMcp, version } from './mcp.js';
 import type { Heartbeat } from './health.js';
 import { hash } from './model.js';
@@ -65,9 +65,13 @@ async function main() {
   }
 
   try {
+    const renames = await verifyRepositoryRenames(config, store, github).catch(() => {
+      log('github_repository_rename_unverified');
+      throw new Error('GitHub repository identity check failed');
+    });
     // Bind before applying config so a second daemon cannot change the live instance's data.
     bridge = await listenMcp(paths.socketPath, reader, () => log('mcp_request_failed'));
-    store.configure(config);
+    store.configure(config, renames);
     process.once('SIGTERM', stop);
     process.once('SIGINT', stop);
     discord.on(Events.Error, () => log('discord_gateway_error'));

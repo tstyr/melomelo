@@ -197,6 +197,7 @@ export const migrations = [
   `,
 ];
 export const schemaVersion = migrations.length;
+export type RepositoryRename = { previous: string; current: string };
 
 export type SyncState = {
   cursor: string | null; baseline_at: string | null; synced_at: string | null; error: string | null; failures: number; next_at: string | null;
@@ -242,7 +243,12 @@ export class Store {
     }
   }
 
-  configure(config: Config) {
+  projectRepositoryKey(id: string): string | undefined {
+    const value = this.db.prepare('SELECT repo_key FROM projects WHERE id=?').get(id);
+    return value ? String(value.repo_key) : undefined;
+  }
+
+  configure(config: Config, renames: ReadonlyMap<string, RepositoryRename> = new Map()) {
     this.transaction(() => {
       this.db.exec('UPDATE projects SET enabled=0; UPDATE people SET admin=0; DELETE FROM memberships;');
       for (const person of config.people) {
@@ -251,11 +257,15 @@ export class Store {
           .run(person.discordId, person.githubLogin, Number(person.admin));
       }
       for (const project of config.projects) {
-        const existing = this.db.prepare('SELECT repo_key FROM projects WHERE id=?').get(project.id);
-        if (existing && existing.repo_key !== repoKey(project)) throw new Error('保存済みプロジェクトのリポジトリ ID は変更できません');
+        const existing = this.projectRepositoryKey(project.id);
+        const current = repoKey(project);
+        const rename = renames.get(project.id);
+        if (existing && existing !== current && (rename?.previous !== existing || rename.current !== current)) {
+          throw new Error('保存済みプロジェクトのリポジトリ ID は変更できません');
+        }
         this.db.prepare(`INSERT INTO projects VALUES (?, ?, ?, ?)
-          ON CONFLICT(id) DO UPDATE SET enabled=excluded.enabled, config=excluded.config`)
-          .run(project.id, repoKey(project), Number(project.enabled), JSON.stringify(project));
+          ON CONFLICT(id) DO UPDATE SET repo_key=excluded.repo_key, enabled=excluded.enabled, config=excluded.config`)
+          .run(project.id, current, Number(project.enabled), JSON.stringify(project));
         for (const id of project.members) this.db.prepare('INSERT INTO memberships VALUES (?, ?)').run(project.id, id);
       }
     });
