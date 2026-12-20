@@ -4,9 +4,11 @@ Builds the portable melo Connect ZIP: both programs with the .NET runtime, the l
 The result is not signed. The same commit and .NET SDK give the same files, so anyone can compare a published checksum.
 #>
 [CmdletBinding()]
-param([string]$Output = (Join-Path $PSScriptRoot '../../publish/release'), [switch]$AllowDirty)
+param([string]$Output, [switch]$AllowDirty)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
+# Windows PowerShell 5.1 leaves $PSScriptRoot empty in parameter defaults when it runs with -File.
+if (-not $Output) { $Output = Join-Path $root 'publish/release' }
 $project = Join-Path $root 'connect/Melo.Connect/Melo.Connect.csproj'
 $version = ([xml](Get-Content -Raw $project)).SelectSingleNode('//Version').InnerText
 if ($version -notmatch '^[0-9A-Za-z.-]+$') { throw 'The project version is missing or malformed.' }

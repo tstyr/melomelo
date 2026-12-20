@@ -14,13 +14,26 @@
 | #6 | 12-20 02:26 に `tstyr` がマージ | 共同開発者の端末からの SSH 認証と MCP 登録が未検証 |
 | #7 | 12-20 02:27 に `tstyr` がマージ | 新しい招待形式の本番 Discord 承認と端末間の受け渡しが未検証 |
 
-#4〜#11 は、それぞれ1つ前の PR のブランチにマージされたため、既定ブランチ `feat/melo-alpha.1` には入っていませんでした。[#16](https://github.com/tstyr/melomelo/pull/16) の比較先を既定ブランチに変え、#4〜#16 をまとめて取り込みます。#12〜#15 の内容も #16 に含まれるので、個別にはマージせずに閉じます。
+#4〜#11 は、それぞれ1つ前の PR のブランチにマージされたため、既定ブランチ `feat/melo-alpha.1` には入っていませんでした。[#16](https://github.com/tstyr/melomelo/pull/16) の比較先を既定ブランチに変え、#4〜#16 をまとめて取り込みました（`73e0f86`）。#12〜#15 の内容も #16 に含まれるので、個別にはマージせずに閉じました。[#17](https://github.com/tstyr/melomelo/pull/17) も同日に取り込み、既定ブランチは公開版のコミットを含みます。
 
-**受け入れ確認は未実施です。** [本番の受け入れ手順](production-rollout.md) は受け入れと承認の後にマージすると定めていますが、表の「残っている確認」を実施した記録はありません。#16 は、リポジトリの所有者が先に進めると判断したため、確認が残ったままマージします。稼働中のサーバーの更新と alpha.5 の公開は、この確認と Linux での移行の予行が済むまで行いません。
+**受け入れ確認は完了していません。** [本番の受け入れ手順](production-rollout.md) は受け入れと承認の後にマージすると定めていますが、表の「残っている確認」を実施した記録はありません。#16 は、リポジトリの所有者が先に進めると判断したため、確認が残ったままマージしました。
+
+## 公開とサーバーの更新（2026-12-20）
+
+alpha.5 を試験公開しました。[リリースノート](releases/0.1.0-alpha.5.md)
+
+次の表は #17 に記録された結果です。このファイルのほかの検証とは別に Linux で実施されたもので、ここでは再確認していません。
+
+| 項目 | #17 の記録 |
+| --- | --- |
+| テスト | Node.js 24.13.0 で71件成功。認証付きの事前検査17件に合格 |
+| サーバーの更新 | スキーマ3→7の移行と旧版への復元を予行し、systemd の環境で切り替え。稼働コミットは `da78047` |
+| 接続 | Bot の認証、コマンド登録、既存ダッシュボードの更新、SSH 経由の MCP での共有メモリと Issue の取得 |
+| 未確認 | GitHub の定期同期と、イベントによる新しい通知 |
 
 ## ブランチ
 
-9本の PR は 2026-12-20 に作成しました。#8〜#11 は同日 11:03 に `tstyr` がそれぞれの比較先へマージし、残りは #16 でまとめて取り込みます。GitHub の画面には「All checks have passed」と出ますが、`verify` はスキップ、CodeRabbit は作成時の比較先が既定ブランチでなかったためレビューを省略した状態です。テストの合格を示すものではありません。
+9本の PR は 2026-12-20 に作成しました。#8〜#11 は同日 11:03 に `tstyr` がそれぞれの比較先へマージし、残りは #16 でまとめて取り込みました。GitHub の画面には「All checks have passed」と出ますが、`verify` はスキップ、CodeRabbit は作成時の比較先が既定ブランチでなかったためレビューを省略した状態です。テストの合格を示すものではありません。
 
 | 順序 | PR | ブランチ | 内容 | 状態 |
 | --- | --- | --- | --- | --- |
@@ -29,8 +42,8 @@
 | 3 | [#10](https://github.com/tstyr/melomelo/pull/10) | `feature/session-management` | Phase 2。セッション共有、ローカルエージェント、フック | 実装・テスト済み。実クライアントからのフック起動は未検証 |
 | 4 | [#11](https://github.com/tstyr/melomelo/pull/11) | `feature/smart-memory` | Phase 3。関連度順の共有メモリ、確度、任意の意味検索 | 実装・テスト済み。意味検索は代役のサーバーだけで確認 |
 | 5 | [#12](https://github.com/tstyr/melomelo/pull/12) | `feature/collaboration` | Phase 4。競合検出、タスク、依頼、引き継ぎ候補 | 実装・テスト済み |
-| 6 | [#13](https://github.com/tstyr/melomelo/pull/13) | `feature/connect-dashboard` | Phase 5。melo Connect のチームの状況、作業の共有、更新の確認、再現可能な ZIP | 実装・テスト済み。実際の画面を SSH 経由で確認。署名なし、未公開 |
-| 7 | [#14](https://github.com/tstyr/melomelo/pull/14) | `feature/operations-tooling` | Phase 6。移行の予行と切り替え、稼働確認、計測 | 実装・テスト済み。systemd 実機は未検証 |
+| 6 | [#13](https://github.com/tstyr/melomelo/pull/13) | `feature/connect-dashboard` | Phase 5。melo Connect のチームの状況、作業の共有、更新の確認、再現可能な ZIP | 実装・テスト済み。実際の画面を SSH 経由で確認。署名なし |
+| 7 | [#14](https://github.com/tstyr/melomelo/pull/14) | `feature/operations-tooling` | Phase 6。移行の予行と切り替え、稼働確認、計測 | 実装・テスト済み。systemd での切り替えは #17 に記録あり。稼働確認のタイマーは未検証 |
 | 8 | [#15](https://github.com/tstyr/melomelo/pull/15) | `fix/security-audit` | Phase 7。セキュリティ監査と8件の修正 | 実装・テスト済み。外部監査ではない |
 | 9 | [#16](https://github.com/tstyr/melomelo/pull/16) | `docs/align-with-implementation` | Phase 8・10。全体の回帰テスト、文書と版表記の整合 | 完了 |
 
@@ -51,6 +64,7 @@
 | 常駐時のメモリ | 同上。Discord に接続しない状態 | alpha.4 系 78.2 MB、今回 79.2 MB。低スペック Linux では未計測 |
 | Phase 7 | 同上、.NET SDK 10.0.405 | Node.js 67件、.NET 97項目成功。新しい回帰テストが修正前のコードで失敗することを確認。[監査の記録](security-audit.md) |
 | Phase 8 | 同上。GitHub から取り直したクローン（`c7a9bd6`） | Node.js 69件、.NET 97項目成功、スキップ0件。MCP の通信テストを6回繰り返して失敗0件。ループバックの SSH 検査、シェルと PowerShell の構文検査、`npm audit` も成功 |
-| 配布 ZIP | 同上。`c7a9bd6` から作成、94.4 MB、署名なし、未公開 | SHA-256 `1f07164e5fa591c3ddd6e70ad29fd96b6fc3a3995127f785a7999e72cc12d090`。別のコミットでは値が変わる |
+| 公開版 | 同上。タグ `v0.1.0-alpha.5`（`da78047`） | Node.js 71件成功、スキップ0件。alpha.4 のコードで作った空の DB で、スキーマ3→7の予行も成功。melo Connect のコードは Phase 8 で検証したものと同じ |
+| 配布 ZIP | 同上。`da78047` から作成、94.4 MB、署名なし | 公開ページから取得し、SHA-256 `5cdcfaffb8fb1751dc0b35ed56feb95c8a7a3b85915a871f6fca897c00102945` と中の EXE 2つを照合。別のコミットでは値が変わる |
 
-未検証: Linux での実行、GitHub からの実際の Webhook 配信、本番の Discord と SSH。
+未検証: 2台の端末からの接続と共有、GitHub からの実際の Webhook 配信、実際の Codex・Claude Code からのフック起動、稼働確認のタイマー、ホスト再起動とネットワーク切断からの復旧。

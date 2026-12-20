@@ -2,7 +2,7 @@
 
 melo は、別々の PC で動く Codex と Claude Code、そして開発者同士が、仕様・作業状況・判断・引き継ぎを共有するための基盤です。自分たちの Linux サーバーで動かし、Discord、GitHub、MCP から同じ記録を使います。データは SQLite に保存し、有料の外部サービスは必要ありません。
 
-このブランチは開発中の 0.1.0-alpha.5 です。まだ公開しておらず、本番サーバーにも導入していません。各機能の検証状況は [開発状況](docs/development-status.md) にあります。
+最新の版は試験公開の [0.1.0-alpha.5](https://github.com/tstyr/melomelo/releases/tag/v0.1.0-alpha.5) です。各機能の検証状況は [開発状況](docs/development-status.md) にあります。
 
 ## できること
 
