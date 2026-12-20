@@ -90,6 +90,8 @@ try
     var offline = await version.Probe(first with { Profile = profile with { Port = unused } });
     Check(offline.Code == "server_unreachable", "unreachable server fails without registering MCP");
 
+    await AgentTests.Run(temporary, Check);
+
     if (args is ["--ssh-fixture", var fixturePath, var outputDirectory])
     {
         using var fixture = JsonDocument.Parse(File.ReadAllText(fixturePath));

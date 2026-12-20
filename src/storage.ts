@@ -121,6 +121,26 @@ const migrations = [
   CREATE INDEX webhook_pending ON webhook_deliveries(project_id) WHERE handled_at IS NULL;
   CREATE INDEX webhook_retention ON webhook_deliveries(created_at);
   `,
+  `
+  CREATE TABLE sessions (
+    id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id), actor_id TEXT NOT NULL REFERENCES people(id),
+    client TEXT NOT NULL, client_version TEXT, source TEXT NOT NULL CHECK(source IN ('local_agent','ai_report')),
+    sequence INTEGER NOT NULL, heartbeat_seconds INTEGER NOT NULL,
+    reported TEXT NOT NULL CHECK(reported IN ('running','blocked','completed','closed')), busy INTEGER NOT NULL, blocked_reason TEXT,
+    branch TEXT, head TEXT, base TEXT, work_id INTEGER REFERENCES work(id),
+    work_link TEXT CHECK(work_link IN ('explicit','inferred')), issue INTEGER, pull_request INTEGER,
+    files TEXT NOT NULL, files_omitted INTEGER NOT NULL, tests TEXT NOT NULL,
+    started_at TEXT NOT NULL, activity_at TEXT NOT NULL, seen_at TEXT NOT NULL, ended_at TEXT
+  );
+  CREATE INDEX sessions_project ON sessions(project_id,seen_at DESC);
+  CREATE INDEX sessions_actor ON sessions(actor_id,seen_at);
+  CREATE INDEX sessions_work ON sessions(work_id) WHERE work_id IS NOT NULL;
+  CREATE TABLE session_events (
+    id INTEGER PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    state TEXT NOT NULL, created_at TEXT NOT NULL
+  );
+  CREATE INDEX session_events_session ON session_events(session_id,id);
+  `,
 ];
 export const schemaVersion = migrations.length;
 
@@ -269,6 +289,7 @@ export class Store {
       for (const table of ['audit', 'requests', 'outbox', 'observed_events', 'webhook_deliveries']) {
         this.db.prepare('DELETE FROM ' + table + ' WHERE created_at<?').run(before);
       }
+      this.db.prepare('DELETE FROM sessions WHERE seen_at<?').run(before);
       this.db.prepare("DELETE FROM snapshots WHERE state NOT IN ('open','in_progress','queued') AND updated_at<?").run(before);
       this.db.prepare("DELETE FROM settings WHERE name GLOB 'invite-attempt:*' AND json_extract(data,'$.until')<=?").run(now);
     });

@@ -6,6 +6,8 @@
 - Conditional GitHub requests, quota reporting, one retry for transient errors and Link-based pagination.
 - Optional loopback webhook receiver with signature checks, duplicate suppression and polling fallback. SQLite schema 4.
 - Structured MCP errors, a per-call deadline and `get_connection_status`. Existing tools keep their names and output.
+- Shared Codex and Claude Code sessions: `list_sessions`, `get_session`, `sync_session` and states that never treat silence as completion. SQLite schema 5.
+- `melo-agent`, an optional local agent with hook adapters for Claude Code and Codex. It is installed only in the scope the user picks.
 - The MCP bridge exits when melo closes the connection. It could previously hang on Windows after a rejected credential.
 
 ## 0.1.0-alpha.4 · Candidate
