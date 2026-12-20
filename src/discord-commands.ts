@@ -22,6 +22,24 @@ const issueList = (command: SlashCommandOptionsOnlyBuilder) => command
 
 export const commands = [
   slash('help', 'melo の操作案内'),
+  slash('invite', 'melo Connect の招待と参加申請')
+    .addSubcommand(sub => sub.setName('create').setDescription('管理者が招待コードを発行')
+      .addUserOption(option => option.setName('member').setDescription('参加を許可する Discord 利用者').setRequired(true))
+      .addStringOption(option => text(option, 'github', '対象者の GitHub ログイン名', 39, true))
+      .addStringOption(option => text(option, 'project', '対象プロジェクトの ID', 32, true))
+      .addStringOption(option => text(option, 'permission', '参加後の melo 権限', 20, true)
+        .addChoices({ name: '読み取り', value: 'reader' }, { name: '共同作業', value: 'contributor' }))
+      .addIntegerOption(option => option.setName('minutes').setDescription('招待の有効時間（分、既定120）').setMinValue(5).setMaxValue(1440)))
+    .addSubcommand(sub => sub.setName('request').setDescription('melo Connect から参加申請を貼り付け')
+      .addStringOption(option => text(option, 'submission', 'melo Connect でコピーした申請', 1800, true)))
+    .addSubcommand(sub => sub.setName('approve').setDescription('管理者が参加申請を承認')
+      .addStringOption(option => text(option, 'id', '参加申請 ID', 36, true)))
+    .addSubcommand(sub => sub.setName('status').setDescription('自身の参加申請の状態を照会')
+      .addStringOption(option => text(option, 'id', '参加申請 ID', 36, true))),
+  slash('members', '管理者がプロジェクトの招待一覧を照会')
+    .addStringOption(option => text(option, 'project', '対象プロジェクトの ID', 32, true)),
+  slash('revoke', '管理者が招待または参加権限を失効させる')
+    .addStringOption(option => text(option, 'id', '招待または参加申請 ID', 36, true)),
   slash('status', 'melo の稼働状況'),
   slash('project', '登録プロジェクト')
     .addSubcommand(sub => sub.setName('list').setDescription('利用できるプロジェクト'))

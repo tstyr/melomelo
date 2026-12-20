@@ -14,3 +14,7 @@ config/*.json
 *.credential
 backups/
 data/
+**/bin/
+**/obj/
+**/TestResults/
+publish/

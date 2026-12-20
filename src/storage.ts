@@ -63,7 +63,7 @@ export const schemaV1 = `
   ) WITHOUT ROWID;
   CREATE TABLE settings (name TEXT PRIMARY KEY, data TEXT NOT NULL);
   `;
-const migrations = [
+export const migrations = [
   schemaV1,
   `
   CREATE TABLE memory_entries (
@@ -101,7 +101,102 @@ const migrations = [
   ) WITHOUT ROWID;
   CREATE VIRTUAL TABLE memory_fts USING fts5(text, tokenize='trigram');
   `,
+  `
+  CREATE TABLE invitations (
+    id TEXT PRIMARY KEY, code_hash TEXT NOT NULL UNIQUE,
+    project_id TEXT NOT NULL REFERENCES projects(id), discord_id TEXT NOT NULL, github_login TEXT NOT NULL,
+    permission TEXT NOT NULL CHECK(permission IN ('reader','contributor')),
+    state TEXT NOT NULL CHECK(state IN ('issued','requested','approved','active','revoked')),
+    public_key TEXT, created_by TEXT NOT NULL REFERENCES people(id), approved_by TEXT REFERENCES people(id),
+    created_at TEXT NOT NULL, expires_at TEXT NOT NULL
+  );
+  CREATE INDEX invitations_member ON invitations(project_id,discord_id,state);
+  CREATE UNIQUE INDEX invitations_active ON invitations(project_id,discord_id) WHERE state='active';
+  `,
+  `
+  CREATE TABLE webhook_deliveries (
+    id TEXT PRIMARY KEY, body_hash TEXT NOT NULL UNIQUE, project_id TEXT NOT NULL REFERENCES projects(id),
+    event TEXT NOT NULL, created_at TEXT NOT NULL, handled_at TEXT
+  );
+  CREATE INDEX webhook_pending ON webhook_deliveries(project_id) WHERE handled_at IS NULL;
+  CREATE INDEX webhook_retention ON webhook_deliveries(created_at);
+  `,
+  `
+  CREATE TABLE sessions (
+    id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id), actor_id TEXT NOT NULL REFERENCES people(id),
+    client TEXT NOT NULL, client_version TEXT, source TEXT NOT NULL CHECK(source IN ('local_agent','ai_report')),
+    sequence INTEGER NOT NULL, heartbeat_seconds INTEGER NOT NULL,
+    reported TEXT NOT NULL CHECK(reported IN ('running','blocked','completed','closed')), busy INTEGER NOT NULL, blocked_reason TEXT,
+    branch TEXT, head TEXT, base TEXT, work_id INTEGER REFERENCES work(id),
+    work_link TEXT CHECK(work_link IN ('explicit','inferred')), issue INTEGER, pull_request INTEGER,
+    files TEXT NOT NULL, files_omitted INTEGER NOT NULL, tests TEXT NOT NULL,
+    started_at TEXT NOT NULL, activity_at TEXT NOT NULL, seen_at TEXT NOT NULL, ended_at TEXT
+  );
+  CREATE INDEX sessions_project ON sessions(project_id,seen_at DESC);
+  CREATE INDEX sessions_actor ON sessions(actor_id,seen_at);
+  CREATE INDEX sessions_work ON sessions(work_id) WHERE work_id IS NOT NULL;
+  CREATE TABLE session_events (
+    id INTEGER PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    state TEXT NOT NULL, created_at TEXT NOT NULL
+  );
+  CREATE INDEX session_events_session ON session_events(session_id,id);
+  `,
+  `
+  ALTER TABLE memory_revisions ADD COLUMN importance INTEGER NOT NULL DEFAULT 2 CHECK (importance BETWEEN 1 AND 4);
+  ALTER TABLE memory_revisions ADD COLUMN source TEXT CHECK (source IN ('human','ai','observed','github'));
+  ALTER TABLE memory_revisions ADD COLUMN source_detail TEXT;
+  ALTER TABLE memory_revisions ADD COLUMN evidence_commit TEXT;
+  ALTER TABLE memory_revisions ADD COLUMN files TEXT NOT NULL DEFAULT '[]';
+  CREATE TABLE memory_checks (
+    id INTEGER PRIMARY KEY, memory_id INTEGER NOT NULL, revision INTEGER NOT NULL, actor_id TEXT NOT NULL REFERENCES people(id),
+    outcome TEXT NOT NULL CHECK (outcome IN ('confirmed','outdated','contradicted')), evidence_commit TEXT, note TEXT, created_at TEXT NOT NULL,
+    FOREIGN KEY (memory_id,revision) REFERENCES memory_revisions(memory_id,revision)
+  );
+  CREATE INDEX memory_checks_entry ON memory_checks(memory_id,revision,id);
+  CREATE TABLE memory_links (
+    from_id INTEGER NOT NULL REFERENCES memory_entries(id), to_id INTEGER NOT NULL REFERENCES memory_entries(id),
+    kind TEXT NOT NULL CHECK (kind IN ('related','contradicts','supersedes')), actor_id TEXT NOT NULL REFERENCES people(id),
+    created_at TEXT NOT NULL, PRIMARY KEY (from_id,to_id,kind), CHECK (from_id<>to_id)
+  ) WITHOUT ROWID;
+  CREATE INDEX memory_links_to ON memory_links(to_id);
+  CREATE TABLE memory_vectors (
+    memory_id INTEGER PRIMARY KEY REFERENCES memory_entries(id), revision INTEGER NOT NULL, model TEXT NOT NULL, vector BLOB NOT NULL
+  );
+  `,
+  `
+  CREATE TABLE tasks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, project_id TEXT NOT NULL REFERENCES projects(id), parent_id INTEGER REFERENCES tasks(id),
+    title TEXT NOT NULL, description TEXT,
+    status TEXT NOT NULL CHECK (status IN ('open','in_progress','blocked','review','done','cancelled')),
+    priority INTEGER NOT NULL CHECK (priority BETWEEN 1 AND 4), creator_id TEXT NOT NULL REFERENCES people(id),
+    assignee_id TEXT REFERENCES people(id), issue INTEGER, pull_request INTEGER, branch TEXT,
+    version INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, CHECK (parent_id IS NULL OR parent_id<>id)
+  );
+  CREATE INDEX tasks_project ON tasks(project_id,status,priority DESC,updated_at DESC);
+  CREATE INDEX tasks_parent ON tasks(parent_id) WHERE parent_id IS NOT NULL;
+  CREATE TABLE task_dependencies (
+    task_id INTEGER NOT NULL REFERENCES tasks(id), depends_on INTEGER NOT NULL REFERENCES tasks(id),
+    PRIMARY KEY (task_id,depends_on), CHECK (task_id<>depends_on)
+  ) WITHOUT ROWID;
+  CREATE TABLE task_events (
+    id INTEGER PRIMARY KEY, task_id INTEGER NOT NULL REFERENCES tasks(id), actor_id TEXT NOT NULL REFERENCES people(id),
+    kind TEXT NOT NULL, data TEXT NOT NULL, created_at TEXT NOT NULL
+  );
+  CREATE INDEX task_events_task ON task_events(task_id,id);
+  CREATE TABLE collaboration_requests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, project_id TEXT NOT NULL REFERENCES projects(id), task_id INTEGER REFERENCES tasks(id),
+    handoff_id INTEGER REFERENCES handoffs(id), from_id TEXT NOT NULL REFERENCES people(id), to_id TEXT NOT NULL REFERENCES people(id),
+    kind TEXT NOT NULL CHECK (kind IN ('question','review','handover','action')), body TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('pending','accepted','declined','answered','cancelled')), response TEXT,
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+  );
+  CREATE INDEX collaboration_requests_to ON collaboration_requests(project_id,to_id,status,id);
+  CREATE INDEX collaboration_requests_from ON collaboration_requests(project_id,from_id,status,id);
+  ALTER TABLE work ADD COLUMN task_id INTEGER REFERENCES tasks(id);
+  CREATE INDEX work_task ON work(task_id) WHERE task_id IS NOT NULL;
+  `,
 ];
+export const schemaVersion = migrations.length;
 
 export type SyncState = {
   cursor: string | null; baseline_at: string | null; synced_at: string | null; error: string | null; failures: number; next_at: string | null;
@@ -164,6 +259,12 @@ export class Store {
         for (const id of project.members) this.db.prepare('INSERT INTO memberships VALUES (?, ?)').run(project.id, id);
       }
     });
+  }
+
+  invitationPermission(project: string, actor: string): 'reader' | 'contributor' | undefined {
+    const grant = this.db.prepare("SELECT permission FROM invitations WHERE project_id=? AND discord_id=? AND state='active'")
+      .get(project, actor);
+    return grant?.permission as 'reader' | 'contributor' | undefined;
   }
 
   getSync(id: string): SyncState {
@@ -239,10 +340,12 @@ export class Store {
   prune(now: string, days: number) {
     const before = new Date(Date.parse(now) - days * 86_400_000).toISOString();
     this.transaction(() => {
-      for (const table of ['audit', 'requests', 'outbox', 'observed_events']) {
+      for (const table of ['audit', 'requests', 'outbox', 'observed_events', 'webhook_deliveries']) {
         this.db.prepare('DELETE FROM ' + table + ' WHERE created_at<?').run(before);
       }
+      this.db.prepare('DELETE FROM sessions WHERE seen_at<?').run(before);
       this.db.prepare("DELETE FROM snapshots WHERE state NOT IN ('open','in_progress','queued') AND updated_at<?").run(before);
+      this.db.prepare("DELETE FROM settings WHERE name GLOB 'invite-attempt:*' AND json_extract(data,'$.until')<=?").run(now);
     });
   }
 }

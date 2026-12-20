@@ -4,12 +4,15 @@ import { allowsBotAdministrator, configFromFile, environment, readCredential } f
 import { Delivery, DiscordPort } from './delivery.js';
 import { commands } from './discord-commands.js';
 import { DiscordUI } from './discord-ui.js';
+import { MemoryIndex } from './embedding.js';
 import { GitHub, GitHubReader } from './github.js';
 import { listenMcp, version } from './mcp.js';
+import type { Heartbeat } from './health.js';
 import { hash } from './model.js';
 import { MeloService } from './service.js';
 import { Store } from './storage.js';
 import { GitHubSync } from './sync.js';
+import { listenWebhook } from './webhook.js';
 
 const log = (event: string, data: Record<string, string | number> = {}) =>
   process.stderr.write(JSON.stringify({ time: new Date().toISOString(), event, ...data }) + '\n');
@@ -34,6 +37,7 @@ async function main() {
   const abort = new AbortController();
   const store = new Store(paths.dbPath);
   const melo = new MeloService(config, store);
+  if (config.embedding) melo.memoryIndex = new MemoryIndex(store, config.embedding, log);
   const github = new GitHub(githubToken, fetch, abort.signal);
   const reader = new GitHubReader(melo, github);
   const discord = new Client({
@@ -45,13 +49,16 @@ async function main() {
   const delivery = new Delivery(reader, new DiscordPort(discord, reader), log);
   const sync = new GitHubSync(melo, github, log);
   let bridge: Awaited<ReturnType<typeof listenMcp>> | undefined;
+  let webhook: Awaited<ReturnType<typeof listenWebhook>> | undefined;
 
   const stopping = () => abort.signal.aborted;
   const stop = () => abort.abort();
   const wait = async (delay: number) => { await sleep(delay, undefined, { signal: abort.signal }).catch(() => {}); };
+  const started = melo.now();
+  const loops: Record<string, string> = {};
   async function repeat(event: string, delay: number, task: () => void | Promise<void>) {
     while (!stopping()) {
-      try { await task(); }
+      try { await task(); loops[event.replace('_failed', '')] = melo.now(); }
       catch { if (!stopping()) log(event); }
       await wait(delay);
     }
@@ -87,7 +94,7 @@ async function main() {
       const current = await guild.commands.fetch();
       const key = hash(JSON.stringify(commands));
       const settings = 'guild-commands:' + guild.id + ':' + discord.user.id;
-      if (store.getSetting(settings) !== key || commands.some(command =>
+      if (store.getSetting(settings) !== key || current.size !== commands.length || commands.some(command =>
         !current.some(remote => remote.name === command.name))) {
         await guild.commands.set(commands);
         store.setSetting(settings, key);
@@ -96,6 +103,15 @@ async function main() {
       log('discord_commands_ready');
     };
 
+    if (config.webhook) {
+      // Polling continues with or without the receiver, so a setup error does not stop melo.
+      try {
+        webhook = await listenWebhook({ config, store, now: melo.now, secret: readCredential('webhook'),
+          trigger: id => sync.request(id), log });
+        log('webhook_ready', { port: webhook.port });
+      } catch { log('webhook_unavailable', { reason: 'Webhook の資格情報ファイルとポートを確認してください。定期同期を継続します' }); }
+    }
+    sync.resume();
     log('melo_started', { version });
     const run = Promise.all([
       repeat('discord_login_or_registration_failed', 5000, async () => {
@@ -119,16 +135,23 @@ async function main() {
         }
         await register();
       }),
-      repeat('github_sync_loop_failed', 15_000, async () => await sync.tick(stopping)),
+      repeat('github_sync_loop_failed', 5000, async () => await sync.tick(stopping)),
       repeat('discord_delivery_loop_failed', 5000, async () => {
-        if (!registered || !discord.isReady()) return;
+        if (!config.discordDeliveryEnabled || !registered || !discord.isReady()) return;
         await delivery.outbox(stopping);
         if (!stopping()) await delivery.dashboard();
       }),
+      repeat('embedding_loop_failed', 5000, async () => {
+        while (!stopping() && await melo.memoryIndex?.tick()) await wait(200);
+      }),
+      repeat('heartbeat_failed', 60_000, () => store.setSetting('heartbeat', { at: melo.now(), started_at: started, version,
+        discord: registered && discord.isReady() ? 'ready' : 'connecting', memory_mb: Math.round(process.memoryUsage.rss() / 2 ** 20), loops } satisfies Heartbeat)),
       repeat('sqlite_retention_failed', 3_600_000, () => store.prune(melo.now(), config.retentionDays)),
     ]);
     const shutdown = new Promise<void>(resolve => abort.signal.addEventListener('abort', () => resolve(), { once: true }));
     await shutdown;
+    await webhook?.close();
+    webhook = undefined;
     await bridge.close();
     bridge = undefined;
     await discord.destroy();
@@ -136,6 +159,7 @@ async function main() {
     log('melo_stopped');
   } finally {
     stop();
+    if (webhook) await webhook.close();
     if (bridge) await bridge.close();
     await discord.destroy();
     process.off('SIGTERM', stop);

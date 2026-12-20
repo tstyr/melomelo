@@ -3,7 +3,11 @@ import { linkSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { backup, DatabaseSync } from 'node:sqlite';
 import { configFromFile, environment } from './config.js';
+import { exitCodes, health } from './health.js';
 import { hash } from './model.js';
+import { Invitations } from './invitations.js';
+import { schemaVersion, Store } from './storage.js';
+import { MeloService } from './service.js';
 
 async function run() {
   const [action, argument, ...extra] = process.argv.slice(2);
@@ -25,6 +29,16 @@ async function run() {
     console.log(hash(credential));
     return;
   }
+  if ((action === 'invite-plan' || action === 'invite-activate') && argument) {
+    const config = configFromFile(configPath);
+    const store = new Store(dbPath);
+    try {
+      const invitations = new Invitations(new MeloService(config, store));
+      if (action === 'invite-plan') console.log(JSON.stringify(invitations.provisioningPlan(argument)));
+      else { invitations.activate(argument); console.log('参加権限を有効にしました'); }
+    } finally { store.db.close(); }
+    return;
+  }
   if (action === 'integrity') {
     const file = argument ?? dbPath;
     const db = new DatabaseSync(file, { readOnly: true, timeout: 5000 });
@@ -33,6 +47,20 @@ async function run() {
         && db.prepare('PRAGMA foreign_key_check').all().length === 0;
       if (!valid) throw new Error();
       console.log('SQLite の整合性と外部キーを確認しました');
+    } finally { db.close(); }
+    return;
+  }
+  if (action === 'health') {
+    const report = health(argument ?? dbPath);
+    console.log(JSON.stringify(report));
+    process.exitCode = exitCodes[report.status];
+    return;
+  }
+  if (action === 'upgrade-mode') {
+    const db = new DatabaseSync(argument ?? dbPath, { readOnly: true, timeout: 5000 });
+    try {
+      const existing = Number(db.prepare('PRAGMA user_version').get()?.user_version);
+      console.log(existing === schemaVersion ? 'compatible' : 'maintenance');
     } finally { db.close(); }
     return;
   }
@@ -54,6 +82,6 @@ async function run() {
 }
 
 run().catch(() => {
-  console.error('処理できませんでした。check [設定] | credential <新規ファイル> | integrity [SQLite] | backup <新規ファイル> を指定し、パス・権限・既存ファイルを確認してください。');
+  console.error('処理できませんでした。check | credential | integrity | health | backup | invite-plan | invite-activate の引数と権限を確認してください。');
   process.exitCode = 1;
 });

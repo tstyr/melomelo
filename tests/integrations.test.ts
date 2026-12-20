@@ -7,8 +7,9 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import type { APIEmbed, Interaction } from 'discord.js';
-import { Delivery, destinationAudience, noticeEmbed } from '../src/delivery.js';
+import { OverwriteType, PermissionFlagsBits } from 'discord.js';
+import type { APIEmbed, APIRole, Interaction } from 'discord.js';
+import { Delivery, channelPermissions, destinationAudience, noticeEmbed, notificationPermissions } from '../src/delivery.js';
 import type { DeliveryPort } from '../src/delivery.js';
 import { commands } from '../src/discord-commands.js';
 import { DiscordUI } from '../src/discord-ui.js';
@@ -70,6 +71,54 @@ test('GitHub 初回同期を抑制し、Issue・PR・レビュー・CI・リリ�
     reopened?.db.close();
     rmSync(temp, { recursive: true, force: true });
   }
+});
+
+test('Issue と PR の実質的な変更、通常の CI 成功を設定有効時に一度通知する', async () => {
+  const f = fixture();
+  const project = { ...f.project, notifyUpdates: true, notifySuccessfulRuns: true };
+  const sync = new GitHubSync(f.melo, f.github, quiet);
+  const notices = () => f.store.db.prepare('SELECT notices FROM outbox ORDER BY id').all()
+    .map(row => String(row.notices)).join('\n');
+  try {
+    f.cases.issues = [makeIssue(1, delta(-60)), makeIssue(3, delta(-60))];
+    f.cases.pulls = [makePull(2, delta(-50), false)];
+    f.cases.runs = [makeRun(5, delta(-40), 'completed', 'success')];
+    await sync.sync(project);
+    assert.equal(f.store.pending(), 0);
+    f.clock.advance(181);
+    f.cases.issues = [
+      { ...makeIssue(1, delta(75)), title: 'Updated issue title' },
+      makeIssue(3, delta(80)),
+    ];
+    f.cases.pulls = [{ ...makePull(2, delta(85), false), title: 'Updated pull request title' }];
+    f.cases.runs.push(makeRun(6, delta(90), 'completed', 'success'));
+    await sync.sync(project);
+    assert.match(notices(), /Issue 更新.*Updated issue title/);
+    assert.match(notices(), /PR 更新.*Updated pull request title/);
+    assert.match(notices(), /CI 成功/);
+    assert.doesNotMatch(notices(), /#3/);
+    const previous = notices();
+    f.clock.advance(181);
+    await sync.sync(project);
+    assert.equal(notices(), previous);
+  } finally { f.store.db.close(); }
+});
+
+test('Discord の事前検査はロールとメンバー上書きから Bot の投稿権限を判定する', () => {
+  const role = '200000000000000010';
+  const bot = '200000000000000011';
+  const flags = PermissionFlagsBits;
+  const roles = [
+    { id: guild, permissions: String(flags.ViewChannel | flags.SendMessages) },
+    { id: role, permissions: String(flags.EmbedLinks | flags.ReadMessageHistory) },
+  ] as APIRole[];
+  const everyone = { id: guild, type: OverwriteType.Role, deny: String(flags.ViewChannel), allow: '0' };
+  const roleGrant = { id: role, type: OverwriteType.Role, allow: String(flags.ViewChannel), deny: '0' };
+  const memberDeny = { id: bot, type: OverwriteType.Member, allow: '0', deny: String(flags.EmbedLinks) };
+  assert.equal(channelPermissions(guild, bot, [role], roles, [everyone]).has(notificationPermissions), false);
+  assert.equal(channelPermissions(guild, bot, [role], roles, [everyone, roleGrant]).has(notificationPermissions), true);
+  assert.equal(channelPermissions(guild, bot, [role], roles, [everyone, roleGrant, memberDeny])
+    .has(notificationPermissions), false);
 });
 
 test('GitHub 障害時は取得時刻を維持し、バックオフ後に復旧する', async () => {
@@ -201,6 +250,29 @@ test('Discord ダッシュボードの無変更時は編集せず、削除を検
   } finally { f.store.db.close(); }
 });
 
+test('自動投稿停止中も作業と GitHub 同期を利用でき、既存キューを配信しない', async () => {
+  const f = fixture();
+  try {
+    f.store.enqueue('alpha', 'issue', 'before-pause', { title: 'Before pause' }, f.clock.now());
+    f.config.discordDeliveryEnabled = false;
+    const fail = async (): Promise<never> => assert.fail('Discord delivery must not be invoked');
+    const delivery = new Delivery(f.reader, { audience: fail, send: fail, edit: fail, exists: fail }, quiet);
+    const sync = new GitHubSync(f.melo, f.github, quiet);
+    await sync.sync(f.project);
+    f.clock.advance(185);
+    f.cases.issues.push(makeIssue(3, delta(80), 'open', delta(80)));
+    await sync.sync(f.project);
+    const work = f.melo.start(alice, { project_id: 'alpha', title: 'Fixture', agent: '手動' }).work;
+    const saved = f.melo.saveHandoff(alice, { work_id: work.id, structured_handoff: handoff });
+    assert.equal(saved.work_id, work.id);
+    assert.equal(f.store.pending(), 1);
+    assert.ok(f.store.snapshot('alpha', 'issue', '3'));
+    await delivery.outbox();
+    await delivery.dashboard();
+    assert.equal(f.store.pending(), 1);
+  } finally { f.store.db.close(); }
+});
+
 test('Discord 応答喪失の再試行は同じ nonce と通知内容を使う', async () => {
   const f = fixture();
   try {
@@ -261,7 +333,12 @@ test('MCP SDK の実プロトコルで2資格情報の作業報告と引き継�
   try {
     const a = await connect(alphaToken, 'actor-one');
     const b = await connect(betaToken, 'actor-two');
-    assert.equal((await a.listTools()).tools.length, 24);
+    const tools = (await a.listTools()).tools.map(tool => tool.name);
+    // Clients in the field depend on these names. New tools are added next to them.
+    for (const name of ['list_projects', 'get_project_status', 'list_issues', 'get_issue', 'list_pull_requests', 'get_build_status',
+      'list_active_work', 'get_work', 'list_handoffs', 'get_handoff', 'start_work', 'report_progress', 'report_blocker',
+      'request_review', 'pause_work', 'finish_work', 'save_handoff', 'get_shared_context', 'search_memory', 'get_memory',
+      'list_memory_revisions', 'save_memory', 'revise_memory', 'archive_memory']) assert.ok(tools.includes(name), name);
     const started = await a.callTool({ name: 'start_work',
       arguments: { project_id: 'alpha', agent: 'Codex', title: 'MCP 作業', request_id: 'protocol-alice-1' } });
     assert.equal(started.isError, undefined);

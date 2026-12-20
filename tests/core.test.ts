@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { allowsBotAdministrator, parseConfig } from '../src/config.js';
 import { Workflows } from '../src/mcp.js';
-import { Store } from '../src/storage.js';
+import { Store, schemaVersion } from '../src/storage.js';
 import { alice, bob, channels, fixture, guild, handoff, rawConfig } from './fixtures.js';
 
 const work = { project_id: 'alpha', title: '画面を更新', agent: 'Codex', issue: 18, branch: 'feat/ui', scope: ['src/media/'] };
@@ -125,7 +125,7 @@ test('WAL 稼働中にオンラインバックアップを作成し、別ファ�
     assert.throws(() => run('backup'));
     restore = new Store(backup);
     assert.equal(restore.db.prepare('SELECT title FROM work WHERE id=?').get(first.work.id)?.title, work.title);
-    assert.equal(restore.db.prepare('PRAGMA user_version').get()?.user_version, 2);
+    assert.equal(restore.db.prepare('PRAGMA user_version').get()?.user_version, schemaVersion);
     assert.equal(restore.pending(), 1);
   } finally {
     f.store.db.close();

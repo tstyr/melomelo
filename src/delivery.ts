@@ -1,5 +1,5 @@
-import { DiscordAPIError, OverwriteType, ChannelType, PermissionFlagsBits } from 'discord.js';
-import type { APIEmbed, Client, Message, TextChannel } from 'discord.js';
+import { DiscordAPIError, OverwriteType, ChannelType, PermissionFlagsBits, PermissionsBitField } from 'discord.js';
+import type { APIEmbed, APIOverwrite, APIRole, Client, Message, TextChannel } from 'discord.js';
 import { allowsBotAdministrator } from './config.js';
 import type { Project } from './config.js';
 import { md, palette, runLabel } from './discord-ui.js';
@@ -17,6 +17,26 @@ export interface DeliveryPort {
   exists(channelId: string, messageId: string): Promise<boolean>;
 }
 export class DeliveryError extends Error {}
+export const notificationPermissions = [
+  PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages,
+  PermissionFlagsBits.EmbedLinks, PermissionFlagsBits.ReadMessageHistory,
+];
+
+export function channelPermissions(guildId: string, memberId: string, roleIds: readonly string[],
+  roles: readonly APIRole[], overwrites: readonly APIOverwrite[]) {
+  const assigned = new Set(roleIds);
+  const permissions = new PermissionsBitField(roles.filter(role => role.id === guildId || assigned.has(role.id))
+    .map(role => BigInt(role.permissions)));
+  if (permissions.has(PermissionFlagsBits.Administrator)) return permissions;
+  const everyone = overwrites.find(overwrite => overwrite.type === OverwriteType.Role && overwrite.id === guildId);
+  if (everyone) permissions.remove(BigInt(everyone.deny)).add(BigInt(everyone.allow));
+  const roleOverrides = overwrites.filter(overwrite => overwrite.type === OverwriteType.Role && assigned.has(overwrite.id));
+  permissions.remove(roleOverrides.map(overwrite => BigInt(overwrite.deny)));
+  permissions.add(roleOverrides.map(overwrite => BigInt(overwrite.allow)));
+  const member = overwrites.find(overwrite => overwrite.type === OverwriteType.Member && overwrite.id === memberId);
+  if (member) permissions.remove(BigInt(member.deny)).add(BigInt(member.allow));
+  return permissions;
+}
 
 function safeFailure(error: unknown) {
   if (error instanceof DeliveryError) return error.message;
@@ -65,7 +85,7 @@ export class DiscordPort implements DeliveryPort {
     if (bot.permissions.has(PermissionFlagsBits.Administrator) && !allowsBotAdministrator(config, bot.id)) {
       throw new DeliveryError('melo の管理者権限が設定で許可されていません');
     }
-    if (!channel.permissionsFor(bot).has([view, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks, PermissionFlagsBits.ReadMessageHistory])) {
+    if (!channel.permissionsFor(bot).has(notificationPermissions)) {
       throw new DeliveryError('melo に閲覧・投稿・埋め込み・履歴の権限を付与してください');
     }
     const overrides = channel.permissionOverwrites.cache;
@@ -141,6 +161,7 @@ export class Delivery {
 
   async outbox(shouldStop = () => false) {
     const { store, config, now } = this.reader.melo;
+    if (!config.discordDeliveryEnabled) return;
     for (const row of store.due(now(), 8)) {
       if (shouldStop()) break;
       const project = config.projects.find(item => row.project_id === item.id && item.enabled);
@@ -175,6 +196,7 @@ export class Delivery {
 
   async dashboard() {
     const { config, store, now } = this.reader.melo;
+    if (!config.discordDeliveryEnabled) return;
     const time = Date.parse(now());
     if (time < this.dashboardNext) return;
     const channel = config.dashboardChannelId;

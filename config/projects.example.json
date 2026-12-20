@@ -15,22 +15,25 @@
   ],
   "projects": [
     {
-      "id": "desktop-extension",
-      "name": "DesktopExtension",
-      "owner": "tstyr",
-      "repo": "DesktopExtension",
+      "id": "design-tools",
+      "name": "Design Tools",
+      "owner": "example-team",
+      "repo": "design-tools",
       "enabled": true,
       "members": ["300000000000000001", "300000000000000002"],
       "githubChannelId": "200000000000000004",
+      "aiLogChannelId": "200000000000000006",
+      "notifyUpdates": true,
+      "notifySuccessfulRuns": true,
       "notifications": ["issue", "pr", "review", "ci", "release"]
     },
     {
-      "id": "melomelo",
-      "name": "Melomelo",
-      "owner": "tstyr",
-      "repo": "melomelo",
+      "id": "team-tools",
+      "name": "Team Tools",
+      "owner": "example-team",
+      "repo": "team-tools",
       "enabled": true,
-      "members": ["300000000000000001", "300000000000000002"],
+      "members": ["300000000000000001"],
       "githubChannelId": "200000000000000005",
       "notifications": ["issue", "pr", "review", "ci", "release"]
     }

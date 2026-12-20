@@ -1,6 +1,6 @@
 {
   "name": "melomelo",
-  "version": "0.1.0-alpha.2",
+  "version": "0.1.0-alpha.5",
   "private": true,
   "type": "module",
   "engines": {
@@ -13,7 +13,9 @@
     "config:check": "node dist/src/admin.js check",
     "preflight": "node dist/src/preflight.js",
     "backup": "node dist/src/admin.js backup",
-    "db:check": "node dist/src/admin.js integrity"
+    "db:check": "node dist/src/admin.js integrity",
+    "health": "node dist/src/admin.js health",
+    "benchmark": "node --no-warnings --expose-gc scripts/benchmark.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",

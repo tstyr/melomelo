@@ -1,0 +1,8 @@
+{
+  "name": "Studio Development",
+  "server": "melo.example.org",
+  "port": 22,
+  "user": "melo-example",
+  "fingerprint": "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "project": "sample-project"
+}

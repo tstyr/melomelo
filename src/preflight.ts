@@ -1,7 +1,7 @@
 import { ChannelType, DiscordAPIError, PermissionFlagsBits, REST, Routes } from 'discord.js';
 import type { APIGuild, APIGuildMember, APIGuildTextChannel, APIRole, APIUser } from 'discord.js';
 import { allowsBotAdministrator, configFromFile, environment, readCredential, repoKey } from './config.js';
-import { DeliveryError, destinationAudience } from './delivery.js';
+import { DeliveryError, channelPermissions, destinationAudience, notificationPermissions } from './delivery.js';
 import { GitHub, githubError } from './github.js';
 
 async function preflight() {
@@ -57,8 +57,16 @@ async function preflight() {
     check('discord/guild-member', !botAdmin || allowAdmin, botAdmin
       ? (allowAdmin ? '専用 Bot の管理者権限を設定で許可しています' : '専用 Bot の管理者権限が設定で許可されていません') : undefined);
     const projects = config.projects.filter(project => project.enabled);
-    const ids = new Set([...config.commandChannelIds, config.dashboardChannelId,
-      ...projects.flatMap(project => [project.githubChannelId, project.aiLogChannelId ?? config.aiLogChannelId])]);
+    const ids = new Set(config.commandChannelIds);
+    if (config.discordDeliveryEnabled) {
+      ids.add(config.dashboardChannelId);
+      for (const project of projects) {
+        ids.add(project.githubChannelId);
+        ids.add(project.aiLogChannelId ?? config.aiLogChannelId);
+      }
+    } else {
+      check('discord/delivery-disabled', true, '自動投稿を停止しています。通知先の閲覧権限は検証対象外です');
+    }
     for (const id of ids) {
       const key = 'discord/channel/' + id;
       try {
@@ -67,9 +75,17 @@ async function preflight() {
           check(key, false, 'Guild またはテキストチャンネルの ID を確認してください');
           continue;
         }
-        if (config.commandChannelIds.includes(id)) { check(key, true); continue; }
         const overwrites = channel.permission_overwrites ?? [];
         const view = PermissionFlagsBits.ViewChannel;
+        const available = channelPermissions(guild.id, user.id, member.roles, roles, overwrites);
+        if (config.commandChannelIds.includes(id)) {
+          check(key, available.has(view), available.has(view) ? undefined : 'melo に操作チャンネルの閲覧権限を付与してください');
+          continue;
+        }
+        if (!available.has(notificationPermissions)) {
+          check(key, false, 'melo に閲覧・投稿・埋め込み・履歴の権限を付与してください');
+          continue;
+        }
         const everyone = overwrites.find(entry => entry.id === guild.id && entry.type === 0);
         const audience = destinationAudience({
           ownerId: guild.owner_id,
