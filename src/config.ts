@@ -47,6 +47,18 @@ const configSchema = z.strictObject({
     host: z.enum(['127.0.0.1', '::1']).default('127.0.0.1'),
     port: z.number().int().min(1024).max(65535),
   }).optional(),
+  // A model server on this machine. Memory text is never sent to another host.
+  embedding: z.strictObject({
+    url: z.url({ protocol: /^http$/ }).refine(value => {
+      try { const url = new URL(value); return ['127.0.0.1', '[::1]', 'localhost'].includes(url.hostname) && !url.username && !url.search; }
+      catch { return false; }
+    }),
+    model: z.string().trim().min(1).max(120),
+    queryPrefix: z.string().max(200).default(''),
+    passagePrefix: z.string().max(200).default(''),
+    minSimilarity: z.number().min(-1).max(1).default(0.3),
+    queryTimeoutMs: z.number().int().min(100).max(5000).default(1500),
+  }).optional(),
   discordBotId: snowflake.optional(),
   discordAllowAdministrator: z.boolean().default(false),
   discordDeliveryEnabled: z.boolean().default(true),

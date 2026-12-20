@@ -2,13 +2,10 @@ import { z } from 'zod';
 import { projectId } from './config.js';
 import type { Project } from './config.js';
 import type { GitHubReader } from './github.js';
-import { UserError, branch, numericId, page, safeText, secretFree, utc } from './model.js';
+import { UserError, branch, numericId, page, repositoryPath, safeText, secretFree, utc } from './model.js';
 
 const sha = z.string().regex(/^[a-f0-9]{40}$/);
 const instant = z.iso.datetime({ offset: true }).transform(value => new Date(value).toISOString());
-export const repositoryPath = z.string().min(1).max(260).refine(value => secretFree(value)
-  && !/^[~/]|^[A-Za-z]:|[\\\u0000-\u001F\u007F]/.test(value)
-  && value.split('/').every(part => part !== '' && part !== '.' && part !== '..'), 'リポジトリからの相対パスを指定してください');
 const lineRange = z.tuple([z.number().int().min(0).max(10_000_000), z.number().int().min(0).max(10_000_000)])
   .refine(([from, to]) => from <= to, '行範囲の順序を確認してください');
 export const sessionFile = z.strictObject({

@@ -141,6 +141,28 @@ const migrations = [
   );
   CREATE INDEX session_events_session ON session_events(session_id,id);
   `,
+  `
+  ALTER TABLE memory_revisions ADD COLUMN importance INTEGER NOT NULL DEFAULT 2 CHECK (importance BETWEEN 1 AND 4);
+  ALTER TABLE memory_revisions ADD COLUMN source TEXT CHECK (source IN ('human','ai','observed','github'));
+  ALTER TABLE memory_revisions ADD COLUMN source_detail TEXT;
+  ALTER TABLE memory_revisions ADD COLUMN evidence_commit TEXT;
+  ALTER TABLE memory_revisions ADD COLUMN files TEXT NOT NULL DEFAULT '[]';
+  CREATE TABLE memory_checks (
+    id INTEGER PRIMARY KEY, memory_id INTEGER NOT NULL, revision INTEGER NOT NULL, actor_id TEXT NOT NULL REFERENCES people(id),
+    outcome TEXT NOT NULL CHECK (outcome IN ('confirmed','outdated','contradicted')), evidence_commit TEXT, note TEXT, created_at TEXT NOT NULL,
+    FOREIGN KEY (memory_id,revision) REFERENCES memory_revisions(memory_id,revision)
+  );
+  CREATE INDEX memory_checks_entry ON memory_checks(memory_id,revision,id);
+  CREATE TABLE memory_links (
+    from_id INTEGER NOT NULL REFERENCES memory_entries(id), to_id INTEGER NOT NULL REFERENCES memory_entries(id),
+    kind TEXT NOT NULL CHECK (kind IN ('related','contradicts','supersedes')), actor_id TEXT NOT NULL REFERENCES people(id),
+    created_at TEXT NOT NULL, PRIMARY KEY (from_id,to_id,kind), CHECK (from_id<>to_id)
+  ) WITHOUT ROWID;
+  CREATE INDEX memory_links_to ON memory_links(to_id);
+  CREATE TABLE memory_vectors (
+    memory_id INTEGER PRIMARY KEY REFERENCES memory_entries(id), revision INTEGER NOT NULL, model TEXT NOT NULL, vector BLOB NOT NULL
+  );
+  `,
 ];
 export const schemaVersion = migrations.length;
 

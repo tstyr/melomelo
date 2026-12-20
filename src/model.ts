@@ -28,6 +28,10 @@ export function externalBody(value: string | null | undefined, max: number): Ext
     redacted: text !== source };
 }
 export const externalText = (value: string) => secretFree(value) ? value : '［機密情報の可能性があるため非表示］';
+export const repositoryPath = z.string().min(1).max(260).refine(value => secretFree(value)
+  && !/^[~/]|^[A-Za-z]:|[\\\u0000-\u001F\u007F]/.test(value)
+  && value.split('/').every(part => part !== '' && part !== '.' && part !== '..'), 'リポジトリからの相対パスを指定してください');
+export const commitSha = z.string().regex(/^[a-f0-9]{40}$/i).transform(value => value.toLowerCase());
 export const numericId = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 export const limit = z.number().int().min(1).max(50);
 export const page = z.number().int().min(1).max(1000);
