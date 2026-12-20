@@ -1,11 +1,12 @@
 import { Octokit } from '@octokit/rest';
 import { z } from 'zod';
-import { repositoryUrl } from './config.js';
-import type { Project } from './config.js';
+import { repositoryName, repositoryUrl, repoKey } from './config.js';
+import type { Config, Project } from './config.js';
 import { ConditionalFetch, nextPage } from './github-cache.js';
 import { UserError, branch, externalBody, externalText, issueFilters, numericId, prFilters } from './model.js';
 import type { ExternalBody, IssueFilters, PrFilters } from './model.js';
 import type { MeloService } from './service.js';
+import type { RepositoryRename, Store } from './storage.js';
 
 export type Issue = {
   number: number; title: string; state: string; assignees: string[]; url: string;
@@ -131,7 +132,8 @@ export class GitHub {
   private readonly cache: ConditionalFetch;
   private until = 0;
 
-  constructor(auth: string, fetcher: typeof fetch = fetch, shutdown?: AbortSignal, private readonly time = Date.now) {
+  constructor(private readonly auth: string, private readonly fetcher: typeof fetch = fetch,
+    private readonly shutdown?: AbortSignal, private readonly time = Date.now) {
     this.cache = new ConditionalFetch(fetcher, time);
     this.api = new Octokit({
       auth, userAgent: 'melomelo/0.1.0-alpha.5',
@@ -180,6 +182,23 @@ export class GitHub {
       if (githubError(error).status === 404) return false;
       throw error;
     }
+  }
+
+  async confirmsRepositoryRename(previous: string, project: Project): Promise<boolean> {
+    const [oldOwner, oldRepo, extra] = previous.split('/');
+    const current = repoKey(project);
+    if (extra !== undefined || oldOwner !== project.owner.toLowerCase() || !repositoryName.safeParse(oldRepo).success) return false;
+    const { data } = await this.read(() => this.api.rest.repos.get(coordinates(project)));
+    if (!Number.isSafeInteger(data.id) || data.id < 1 || data.full_name?.toLowerCase() !== current) return false;
+    const api = 'https://api.github.com';
+    const response = await this.fetcher(api + '/repos/' + previous, {
+      method: 'GET',
+      headers: { authorization: 'Bearer ' + this.auth, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28' },
+      redirect: 'manual',
+      signal: AbortSignal.any([AbortSignal.timeout(12_000), ...(this.shutdown ? [this.shutdown] : [])]),
+    });
+    await response.body?.cancel();
+    return response.status === 301 && response.headers.get('location') === api + '/repositories/' + data.id;
   }
 
   async issues(p: Project, options: IssueFilters & { since?: string } = {}) {
@@ -320,6 +339,19 @@ export class GitHub {
       url: repositoryUrl(p) + '/releases/tag/' + encodeURIComponent(row.tag_name),
     }]);
   }
+}
+
+/** Verify the old and new routes before allowing configure() to preserve the project ID. */
+export async function verifyRepositoryRenames(config: Config, store: Store, github: GitHub) {
+  const confirmed = new Map<string, RepositoryRename>();
+  for (const project of config.projects) {
+    const previous = store.projectRepositoryKey(project.id);
+    const current = repoKey(project);
+    if (!previous || previous === current) continue;
+    if (!await github.confirmsRepositoryRename(previous, project)) throw new Error('GitHub で同じリポジトリの名前変更を確認できません');
+    confirmed.set(project.id, { previous, current });
+  }
+  return confirmed;
 }
 
 export class GitHubReader {

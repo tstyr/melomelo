@@ -273,6 +273,40 @@ test('自動投稿停止中も作業と GitHub 同期を利用でき、既存キ
   } finally { f.store.db.close(); }
 });
 
+test('プロジェクト個別の配信停止は保留通知と作業を保持し、他プロジェクトの通知を妨げない', async () => {
+  const f = fixture();
+  try {
+    const beta = f.config.projects[1]!;
+    beta.discordDeliveryEnabled = false;
+    for (let i = 0; i < 9; i++) {
+      f.store.enqueue('beta', 'pr', 'beta-pending-' + i, { title: 'Beta' }, f.clock.now());
+    }
+    const work = f.melo.start(alice, { project_id: 'beta', title: 'Beta work', agent: '手動' }).work;
+    const saved = f.melo.saveHandoff(alice, { work_id: work.id, structured_handoff: handoff });
+    assert.equal(saved.work_id, work.id);
+    f.melo.start(alice, { project_id: 'alpha', title: 'Alpha work', agent: '手動' });
+
+    const posts: Array<{ channel: string; embed: APIEmbed }> = [];
+    const port: DeliveryPort = {
+      audience: async () => ({ viewers: [alice] }),
+      send: async (channel, embed) => {
+        posts.push({ channel, embed });
+        return { id: String(posts.length) };
+      },
+      exists: async () => false,
+      edit: async () => false,
+    };
+    const delivery = new Delivery(f.reader, port, quiet);
+    await delivery.outbox();
+    await delivery.dashboard();
+    assert.deepEqual(posts.map(post => post.channel), [channels.log, channels.dash]);
+    assert.deepEqual(posts[1]?.embed.fields?.map(field => field.name), ['Alpha']);
+    assert.equal(f.store.pending(), 9);
+    assert.equal(f.store.db.prepare("SELECT max(attempts) AS attempts FROM outbox WHERE project_id='beta'")
+      .get()?.attempts, 0);
+  } finally { f.store.db.close(); }
+});
+
 test('Discord 応答喪失の再試行は同じ nonce と通知内容を使う', async () => {
   const f = fixture();
   try {

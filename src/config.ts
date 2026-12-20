@@ -23,6 +23,7 @@ const project = z.strictObject({
   owner: githubLogin,
   repo: repositoryName,
   enabled: z.boolean().default(true),
+  discordDeliveryEnabled: z.boolean().default(true),
   members: z.array(snowflake).min(1).max(20),
   invitationMembers: z.array(snowflake).max(20).default([]),
   githubChannelId: snowflake,

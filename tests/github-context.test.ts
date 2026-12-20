@@ -5,7 +5,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { parseConfig } from '../src/config.js';
 import { ConditionalFetch, nextPage } from '../src/github-cache.js';
-import { GitHub, GitHubReader, collect } from '../src/github.js';
+import { GitHub, GitHubReader, collect, verifyRepositoryRenames } from '../src/github.js';
+import { SharedMemory } from '../src/memory.js';
 import { mcpFor } from '../src/mcp.js';
 import { externalBody } from '../src/model.js';
 import { GitHubSync } from '../src/sync.js';
@@ -61,6 +62,42 @@ function details() {
   const github = new GitHub('fixture-read-only-token', server.fetcher, undefined, () => Date.parse(f.clock.now()));
   return { ...f, ...server, github, reader: new GitHubReader(f.melo, github) };
 }
+
+test('同じ GitHub リポジトリの名前変更だけを許可し、プロジェクト ID と既存の記録を保つ', async () => {
+  const f = fixture();
+  try {
+    const memory = await new SharedMemory(f.reader).save(alice, {
+      project_id: 'alpha', category: 'specification',
+      entry: { title: '検索仕様', summary: '検索結果の表示', body: '既存の仕様を保持する。' },
+    });
+    const raw = rawConfig();
+    raw.projects[0]!.repo = 'renamed';
+    const candidate = parseConfig(raw);
+    let location = 'https://other.example/repositories/451';
+    const paths: string[] = [];
+    const github = new GitHub('fixture-token', async (input, init) => {
+      const url = new URL(String(input));
+      assert.equal(url.origin, 'https://api.github.com');
+      paths.push(url.pathname);
+      if (url.pathname === '/repos/team/renamed') return Response.json({ id: 451, full_name: 'Team/Renamed' });
+      assert.equal(url.pathname, '/repos/team/alpha');
+      assert.equal(init?.redirect, 'manual');
+      return new Response(null, { status: 301, headers: { location } });
+    });
+    assert.throws(() => f.store.configure(candidate), /リポジトリ ID/);
+    await assert.rejects(verifyRepositoryRenames(candidate, f.store, github), /名前変更/);
+    location = 'https://api.github.com/repositories/452';
+    await assert.rejects(verifyRepositoryRenames(candidate, f.store, github), /名前変更/);
+    assert.equal(f.store.projectRepositoryKey('alpha'), 'team/alpha');
+    location = 'https://api.github.com/repositories/451';
+    f.store.configure(candidate, await verifyRepositoryRenames(candidate, f.store, github));
+    assert.equal(f.store.projectRepositoryKey('alpha'), 'team/renamed');
+    assert.equal(f.store.projectRepositoryKey('beta'), 'team/beta');
+    assert.equal((await new SharedMemory(f.reader).get(bob, { project_id: 'alpha', memory_id: memory.memory_id })).revision, 1);
+    f.store.configure(candidate, await verifyRepositoryRenames(candidate, f.store, github));
+    assert.deepEqual(paths, Array.from({ length: 3 }, () => ['/repos/team/renamed', '/repos/team/alpha']).flat());
+  } finally { f.store.db.close(); }
+});
 
 test('Issue・PR・コミットの詳細を取得し、機密らしい行だけを伏せてメールアドレスを含めない', async () => {
   const f = details();

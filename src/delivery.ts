@@ -162,7 +162,9 @@ export class Delivery {
   async outbox(shouldStop = () => false) {
     const { store, config, now } = this.reader.melo;
     if (!config.discordDeliveryEnabled) return;
-    for (const row of store.due(now(), 8)) {
+    const pausedProjects = config.projects.filter(project => project.enabled && !project.discordDeliveryEnabled)
+      .map(project => project.id);
+    for (const row of store.due(now(), 8, pausedProjects)) {
       if (shouldStop()) break;
       const project = config.projects.find(item => row.project_id === item.id && item.enabled);
       if (!project || row.route !== 'ai' && !project.notifications.includes(row.route)) {
@@ -204,7 +206,9 @@ export class Delivery {
     try {
       const audience = await this.port.audience(channel);
       const projects: Project[] = [];
-      for (const project of config.projects) if (project.enabled && await this.canPost(audience, project)) projects.push(project);
+      for (const project of config.projects) {
+        if (project.enabled && project.discordDeliveryEnabled && await this.canPost(audience, project)) projects.push(project);
+      }
       const status = projects.map(project => this.reader.status(project));
       const fields = status.map((state, index) => {
         const project = projects[index]!;

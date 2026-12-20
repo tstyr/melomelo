@@ -190,7 +190,8 @@ export class GitHubSync {
           store.putSnapshot(project.id, 'release', key, 'published', current.published_at, current);
         }
         for (const event of events) {
-          if (this.melo.config.discordDeliveryEnabled && project.notifications.includes(event.kind)) {
+          if (this.melo.config.discordDeliveryEnabled && project.discordDeliveryEnabled &&
+              project.notifications.includes(event.kind)) {
             store.enqueue(project.id, event.kind, event.key,
               { ...event.notice, title: project.name + ' · ' + event.notice.title }, synced, event.group);
           }
