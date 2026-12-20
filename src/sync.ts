@@ -91,6 +91,26 @@ export class GitHubSync {
   constructor(readonly melo: MeloService, readonly github: GitHub,
     readonly report: (event: string, details: Record<string, string | number>) => void) {}
 
+  private readonly running = new Map<string, Promise<void>>();
+
+  /** Brings the next sync forward after a webhook. An active backoff and a ten second interval stay in force. */
+  request(id: string) {
+    const { store } = this.melo;
+    const state = store.getSync(id);
+    if (state.error) return;
+    const now = this.melo.now();
+    const earliest = state.synced_at ? new Date(Date.parse(state.synced_at) + 10_000).toISOString() : now;
+    const due = earliest > now ? earliest : now;
+    if (!state.next_at || state.next_at > due) store.saveSync(id, { ...state, next_at: due });
+  }
+
+  /** Deliveries received just before a restart are still waiting for a sync. */
+  resume() {
+    for (const row of this.melo.store.db.prepare('SELECT DISTINCT project_id FROM webhook_deliveries WHERE handled_at IS NULL').all()) {
+      this.request(String(row.project_id));
+    }
+  }
+
   async tick(shouldStop: () => boolean) {
     for (const project of this.melo.config.projects) {
       if (shouldStop()) break;
@@ -98,7 +118,15 @@ export class GitHubSync {
     }
   }
 
-  async sync(project: Project) {
+  sync(project: Project) {
+    const active = this.running.get(project.id);
+    if (active) return active;
+    const started = this.run(project).finally(() => this.running.delete(project.id));
+    this.running.set(project.id, started);
+    return started;
+  }
+
+  private async run(project: Project) {
     const store = this.melo.store;
     const now = this.melo.now();
     const state = store.getSync(project.id);
@@ -167,8 +195,12 @@ export class GitHubSync {
               { ...event.notice, title: project.name + ' · ' + event.notice.title }, synced, event.group);
           }
         }
+        store.db.prepare('UPDATE webhook_deliveries SET handled_at=? WHERE project_id=? AND handled_at IS NULL AND created_at<=?')
+          .run(synced, project.id, now);
+        const waiting = store.db.prepare('SELECT 1 FROM webhook_deliveries WHERE project_id=? AND handled_at IS NULL LIMIT 1').get(project.id);
+        const next = Date.parse(synced) + (waiting ? 10_000 : this.melo.config.pollSeconds * 1000);
         store.saveSync(project.id, { cursor: now, baseline_at: state.baseline_at ?? now, synced_at: synced, error: null, failures: 0,
-          next_at: new Date(Date.parse(synced) + this.melo.config.pollSeconds * 1000).toISOString() });
+          next_at: new Date(Math.max(next, this.github.quietUntil())).toISOString() });
       });
     } catch (error) {
       const failure = error instanceof GitHubError ? error : new GitHubError('同期データの処理または保存に失敗しました');

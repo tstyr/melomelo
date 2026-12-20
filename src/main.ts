@@ -10,6 +10,7 @@ import { hash } from './model.js';
 import { MeloService } from './service.js';
 import { Store } from './storage.js';
 import { GitHubSync } from './sync.js';
+import { listenWebhook } from './webhook.js';
 
 const log = (event: string, data: Record<string, string | number> = {}) =>
   process.stderr.write(JSON.stringify({ time: new Date().toISOString(), event, ...data }) + '\n');
@@ -45,6 +46,7 @@ async function main() {
   const delivery = new Delivery(reader, new DiscordPort(discord, reader), log);
   const sync = new GitHubSync(melo, github, log);
   let bridge: Awaited<ReturnType<typeof listenMcp>> | undefined;
+  let webhook: Awaited<ReturnType<typeof listenWebhook>> | undefined;
 
   const stopping = () => abort.signal.aborted;
   const stop = () => abort.abort();
@@ -96,6 +98,15 @@ async function main() {
       log('discord_commands_ready');
     };
 
+    if (config.webhook) {
+      // Polling continues with or without the receiver, so a setup error does not stop melo.
+      try {
+        webhook = await listenWebhook({ config, store, now: melo.now, secret: readCredential('webhook'),
+          trigger: id => sync.request(id), log });
+        log('webhook_ready', { port: webhook.port });
+      } catch { log('webhook_unavailable', { reason: 'Webhook の資格情報ファイルとポートを確認してください。定期同期を継続します' }); }
+    }
+    sync.resume();
     log('melo_started', { version });
     const run = Promise.all([
       repeat('discord_login_or_registration_failed', 5000, async () => {
@@ -119,7 +130,7 @@ async function main() {
         }
         await register();
       }),
-      repeat('github_sync_loop_failed', 15_000, async () => await sync.tick(stopping)),
+      repeat('github_sync_loop_failed', 5000, async () => await sync.tick(stopping)),
       repeat('discord_delivery_loop_failed', 5000, async () => {
         if (!config.discordDeliveryEnabled || !registered || !discord.isReady()) return;
         await delivery.outbox(stopping);
@@ -129,6 +140,8 @@ async function main() {
     ]);
     const shutdown = new Promise<void>(resolve => abort.signal.addEventListener('abort', () => resolve(), { once: true }));
     await shutdown;
+    await webhook?.close();
+    webhook = undefined;
     await bridge.close();
     bridge = undefined;
     await discord.destroy();
@@ -136,6 +149,7 @@ async function main() {
     log('melo_stopped');
   } finally {
     stop();
+    if (webhook) await webhook.close();
     if (bridge) await bridge.close();
     await discord.destroy();
     process.off('SIGTERM', stop);

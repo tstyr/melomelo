@@ -333,7 +333,12 @@ test('MCP SDK の実プロトコルで2資格情報の作業報告と引き継�
   try {
     const a = await connect(alphaToken, 'actor-one');
     const b = await connect(betaToken, 'actor-two');
-    assert.equal((await a.listTools()).tools.length, 24);
+    const tools = (await a.listTools()).tools.map(tool => tool.name);
+    // Clients in the field depend on these names. New tools are added next to them.
+    for (const name of ['list_projects', 'get_project_status', 'list_issues', 'get_issue', 'list_pull_requests', 'get_build_status',
+      'list_active_work', 'get_work', 'list_handoffs', 'get_handoff', 'start_work', 'report_progress', 'report_blocker',
+      'request_review', 'pause_work', 'finish_work', 'save_handoff', 'get_shared_context', 'search_memory', 'get_memory',
+      'list_memory_revisions', 'save_memory', 'revise_memory', 'archive_memory']) assert.ok(tools.includes(name), name);
     const started = await a.callTool({ name: 'start_work',
       arguments: { project_id: 'alpha', agent: 'Codex', title: 'MCP 作業', request_id: 'protocol-alice-1' } });
     assert.equal(started.isError, undefined);

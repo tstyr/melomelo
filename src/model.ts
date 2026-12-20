@@ -2,7 +2,11 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { githubLogin } from './config.js';
 
-export class UserError extends Error {}
+export type ErrorCode = 'invalid_input' | 'not_available' | 'conflict' | 'github_unavailable' | 'timeout' | 'internal';
+/** A message that is safe to show. Codes are stable for clients, while messages are for people. */
+export class UserError extends Error {
+  constructor(message: string, readonly code: ErrorCode = 'invalid_input', readonly retryable = false) { super(message); }
+}
 
 export const hash = (text: string) => createHash('sha256').update(text).digest('hex');
 export const utc = () => new Date().toISOString();
@@ -12,6 +16,17 @@ export const secretFree = (value: string) => !secretPattern.test(value);
 export const safeText = (max: number) => z.string().trim().min(1).max(max)
   .refine(secretFree, '秘密情報や環境変数の値を除いてください')
   .refine(value => !/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(value), '制御文字は使えません');
+const placeholder = '［機密情報の可能性があるため非表示］';
+const keyBlock = /-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-]*PRIVATE KEY-----|$)/g;
+export type ExternalBody = { text: string; truncated: boolean; redacted: boolean };
+/** Long text written outside melo. Suspicious lines are hidden one by one so the remaining context stays usable. */
+export function externalBody(value: string | null | undefined, max: number): ExternalBody {
+  const source = (value ?? '').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '');
+  const text = source.replace(keyBlock, placeholder).split('\n').map(line => secretFree(line) ? line : placeholder).join('\n');
+  const characters = [...text];
+  return { text: characters.slice(0, max).join(''), truncated: characters.length > max,
+    redacted: text !== source };
+}
 export const externalText = (value: string) => secretFree(value) ? value : '［機密情報の可能性があるため非表示］';
 export const numericId = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 export const limit = z.number().int().min(1).max(50);

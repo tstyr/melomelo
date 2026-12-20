@@ -72,7 +72,7 @@ type Revision = {
   work_id: number | null; handoff_id: number | null; github_refs: string;
 };
 type Hit = Pick<Revision, 'title' | 'summary' | 'tags' | 'work_id' | 'handoff_id'> & Head;
-const unavailable = () => new UserError('共有メモリを参照または更新できません');
+const unavailable = () => new UserError('共有メモリを参照または更新できません', 'not_available');
 
 function refUrl(project: Project, ref: GitHubRef) {
   const base = repositoryUrl(project);
@@ -182,7 +182,7 @@ export class SharedMemory {
 
   private currentHead(project: Project, id: number, expected: number) {
     const head = this.head(project, id);
-    if (head.latest_revision !== expected) throw new UserError('版が更新されています。最新版を確認して再実行してください');
+    if (head.latest_revision !== expected) throw new UserError('版が更新されています。最新版を確認して再実行してください', 'conflict');
     if (head.status !== 'current') throw new UserError('保管済みの記録を参照してください。新たに有効な記録は別の ID で保存できます');
     return head;
   }

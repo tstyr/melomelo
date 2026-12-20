@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- GitHub issue, pull request, review, comment, changed file and commit details over MCP, with explicit freshness fields.
+- Conditional GitHub requests, quota reporting, one retry for transient errors and Link-based pagination.
+- Optional loopback webhook receiver with signature checks, duplicate suppression and polling fallback. SQLite schema 4.
+- Structured MCP errors, a per-call deadline and `get_connection_status`. Existing tools keep their names and output.
+- The MCP bridge exits when melo closes the connection. It could previously hang on Windows after a rejected credential.
+
 ## 0.1.0-alpha.4 · Candidate
 
 - melo Connect for Windows with per-workspace SSH configuration, invitation application, host key verification, local AI client registration and diagnostic export.

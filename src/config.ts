@@ -42,6 +42,11 @@ const configSchema = z.strictObject({
     port: z.number().int().min(1).max(65535).default(22),
     fingerprint: z.string().regex(/^SHA256:[a-zA-Z0-9+/]{43}$/),
   }).optional(),
+  // Loopback only. Publishing the receiver requires a tunnel or proxy that the administrator sets up.
+  webhook: z.strictObject({
+    host: z.enum(['127.0.0.1', '::1']).default('127.0.0.1'),
+    port: z.number().int().min(1024).max(65535),
+  }).optional(),
   discordBotId: snowflake.optional(),
   discordAllowAdministrator: z.boolean().default(false),
   discordDeliveryEnabled: z.boolean().default(true),
@@ -120,7 +125,7 @@ export function environment() {
   };
 }
 
-export function readCredential(name: 'discord' | 'github') {
+export function readCredential(name: 'discord' | 'github' | 'webhook') {
   const envName = 'MELO_' + name.toUpperCase() + '_TOKEN';
   const path = process.env[envName + '_FILE'] ?? (process.env.CREDENTIALS_DIRECTORY
     ? join(process.env.CREDENTIALS_DIRECTORY, name + '.token') : undefined);
