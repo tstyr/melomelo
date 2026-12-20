@@ -41,3 +41,11 @@ test('版の表記が揃い、文書内のリンク先のファイルが存在�
     .filter(([, target]) => !existsSync(join(root, dirname(file), decodeURI(target!)))).map(([, target]) => file + ' → ' + target));
   assert.deepEqual(broken, []);
 });
+
+test('PowerShell の引数の既定値で $PSScriptRoot を使わない', () => {
+  // Windows PowerShell 5.1 leaves it empty there when the script runs with -File.
+  const folder = 'scripts/windows/';
+  const wrong = readdirSync(join(root, folder)).filter(name => name.endsWith('.ps1'))
+    .filter(name => /^param\([^]*?\$PSScriptRoot[^]*?^\$ErrorActionPreference/m.test(read(folder + name)));
+  assert.deepEqual(wrong, []);
+});
